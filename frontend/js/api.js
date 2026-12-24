@@ -113,7 +113,15 @@
 
     // 1. Fetch sensor telemetry
     const telemetry = await fetchLatestTelemetry(activeStation);
-    if (telemetry) {
+    if (telemetry) 
+    if (window.App?.getState()?.activeStationId !== activeStation) {
+  return;
+}
+
+window.SensorHealth?.recordTelemetry(
+  activeStation,
+  telemetry
+);
       // Update UI components
       window.App.updateKpiCards(telemetry);
 
