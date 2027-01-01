@@ -1,129 +1,136 @@
+// Cloudburst sensor node: ESP32 + BME280 + tipping-bucket rain gauge + SX1276 LoRa.
+// Educational prototype, not a certified warning device.
 #include <Arduino.h>
 
-#define RAIN_PIN 34
-#define BUZZER_PIN 26
-#define LED_PIN 25
+#include "bme280_driver.h"
+#include "lora_sx1276.h"
+#include "node_logic.h"
+#include "rain_gauge_isr.h"
 
-#define LORA_TIMEOUT_MS 5000UL
-#define LORA_MAX_RETRIES 3
-#define SENSOR_FAIL_THRESHOLD 3
-#define ALARM_COOLDOWN_MS 15000UL
+#ifndef STATION_ID
+#define STATION_ID "STN-01"
+#endif
 
-struct NodeDiagnostics {
-  bool bme280Ok;
-  bool loraOk;
-  uint8_t sensorFailCount;
-  uint8_t loraRetryCount;
-  bool alarmActive;
-  unsigned long alarmActivatedAtMs;
-  unsigned long lastPacketAckMs;
-};
+// GPIO34 is input-only and has NO internal pull-up. A 10k resistor to 3.3 V is required.
+const int RAIN_PIN = 34;
+const int BUZZER_PIN = 26;
+const int LED_PIN = 25;
+const int SDA_PIN = 21, SCL_PIN = 22;
+const int LORA_CS = 5, LORA_RESET = 14;
 
-NodeDiagnostics nodeDiag = {false, false, 0, 0, false, 0, 0};
+// Set to the ADC pin of a 1:2 battery divider once it is fitted. -1 sends "NA".
+const int BATTERY_PIN = -1;
+const int LOW_BATTERY_MV = 3500;
 
-uint8_t computeChecksum(const char *payload, size_t len) {
-  uint8_t cs = 0;
-  for (size_t i = 0; i < len; ++i) {
-    cs ^= static_cast<uint8_t>(payload[i]);
+const uint32_t SEND_INTERVAL_MS = 30000;
+const uint32_t SAMPLE_INTERVAL_MS = 60000;
+const uint32_t SENSOR_RETRY_MS = 30000;
+const uint32_t REMOTE_ALARM_HOLD_MS = 600000;  // silence if the gateway stops confirming
+
+Bme280 bme;
+Sx1276 radio;
+LinkManager loraLink;
+TrendTracker trend;
+Measurement latest = {false, 0, 0, 0};
+bool remoteAlarm = false, alarmOn = false, radioOk = false;
+uint32_t lastSend = 0, lastSample = 0, lastSensorTry = 0, remoteAlarmAt = 0;
+char frame[128];
+size_t frameLength = 0;
+
+int32_t batteryMv() { return BATTERY_PIN < 0 ? -1 : analogReadMilliVolts(BATTERY_PIN) * 2; }
+
+void readSensors(uint32_t now) {
+  if (!bme.ready() && now - lastSensorTry >= SENSOR_RETRY_MS) {
+    lastSensorTry = now;
+    Serial.println(bme.begin(SDA_PIN, SCL_PIN) ? F("[BME280] started") : F("[BME280][ERR] not responding"));
   }
-  return cs;
+  latest = bme.measure();
 }
 
-bool validateLoRaPacket(const char *packet, size_t len) {
-  if (packet == nullptr || len < 8 || len > 128) {
-    Serial.println(F("[LORA][ERR] Invalid packet length"));
-    return false;
+void updateAlarm(uint32_t now) {
+  if (remoteAlarm && now - remoteAlarmAt > REMOTE_ALARM_HOLD_MS) remoteAlarm = false;
+  bool wanted = remoteAlarm || localWarning(trend.rainRate(MM_PER_TIP), trend.pressureRate());
+  if (wanted != alarmOn) {
+    alarmOn = wanted;
+    Serial.println(alarmOn ? F("[ALARM] on") : F("[ALARM] off"));
+    if (!alarmOn) noTone(BUZZER_PIN);
   }
-  if (packet[0] != '$' || packet[len - 1] != '\n') {
-    Serial.println(F("[LORA][ERR] Missing framing delimiters"));
-    return false;
-  }
-  return true;
-}
-
-bool initSensors() {
-  pinMode(RAIN_PIN, INPUT_PULLUP);
-  pinMode(BUZZER_PIN, OUTPUT);
-  pinMode(LED_PIN, OUTPUT);
-  digitalWrite(BUZZER_PIN, LOW);
-  digitalWrite(LED_PIN, LOW);
-
-  // Educational prototype self-check hook for BME280 & LoRa SX1276
-  nodeDiag.bme280Ok = true;
-  nodeDiag.loraOk = true;
-  Serial.println(F("[INIT] Rain GPIO34, Buzzer GPIO26, LED GPIO25 configured"));
-  Serial.println(F("[INIT] Sensor & LoRa diagnostic hooks ready (prototype mode)"));
-  return nodeDiag.bme280Ok && nodeDiag.loraOk;
-}
-
-void reportCommunicationStatus() {
-  Serial.print(F("[DIAG] bme280="));
-  Serial.print(nodeDiag.bme280Ok ? F("OK") : F("FAIL"));
-  Serial.print(F(" lora="));
-  Serial.print(nodeDiag.loraOk ? F("OK") : F("DEGRADED"));
-  Serial.print(F(" sensor_fails="));
-  Serial.print(nodeDiag.sensorFailCount);
-  Serial.print(F(" lora_retries="));
-  Serial.print(nodeDiag.loraRetryCount);
-  Serial.print(F(" alarm="));
-  Serial.println(nodeDiag.alarmActive ? F("ACTIVE") : F("IDLE"));
-}
-
-void activateAlarm(const char *reason) {
-  if (!nodeDiag.alarmActive) {
-    nodeDiag.alarmActive = true;
-    nodeDiag.alarmActivatedAtMs = millis();
-    digitalWrite(BUZZER_PIN, HIGH);
-    digitalWrite(LED_PIN, HIGH);
-    Serial.print(F("[ALARM][ON] Reason: "));
-    Serial.println(reason);
+  static uint32_t lastBeep = 0;
+  digitalWrite(LED_PIN, alarmOn && (now / 250) % 2);
+  if (alarmOn && now - lastBeep >= 500) {
+    lastBeep = now;
+    tone(BUZZER_PIN, 2400, 250);
   }
 }
 
-void resetAlarm(bool manualReset) {
-  if (nodeDiag.alarmActive) {
-    unsigned long elapsed = millis() - nodeDiag.alarmActivatedAtMs;
-    if (manualReset || elapsed >= ALARM_COOLDOWN_MS) {
-      nodeDiag.alarmActive = false;
-      digitalWrite(BUZZER_PIN, LOW);
-      digitalWrite(LED_PIN, LOW);
-      Serial.println(manualReset ? F("[ALARM][RESET] Manual reset") : F("[ALARM][RESET] Cooldown elapsed"));
+void preparePacket(uint32_t now) {
+  loraLink.queue();
+  int32_t battery = batteryMv();
+  uint8_t flags = 0;
+  if (!latest.valid) flags |= FLAG_BME_FAIL;
+  if (loraLink.takeRecovered()) flags |= FLAG_LORA_RECOVERED;
+  if (battery >= 0 && battery < LOW_BATTERY_MV) flags |= FLAG_LOW_BATTERY;
+  if (alarmOn) flags |= FLAG_ALARM_ACTIVE;
+  frameLength = buildUplink(frame, sizeof frame, STATION_ID, loraLink.sequence(), now / 1000, tipCount, latest,
+                            battery, flags);
+}
+
+void runLink(uint32_t now) {
+  switch (loraLink.poll(now)) {
+    case LinkManager::TRANSMIT:
+      Serial.println(frame);
+      // A failed send is handled by the acknowledgement timeout.
+      if (radioOk && radio.send(frame, frameLength)) radio.listen();
+      break;
+    case LinkManager::RESTART_RADIO:
+      radioOk = radio.begin(LORA_CS, LORA_RESET);
+      Serial.println(radioOk ? F("[LORA] radio restarted") : F("[LORA][ERR] SX1276 not responding"));
+      loraLink.radioRestarted(radioOk, millis());
+      break;
+    case LinkManager::NONE:
+      break;
+  }
+  char reply[80];
+  if (radioOk && radio.receive(reply, sizeof reply)) {
+    bool alarm = false;
+    if (parseAck(reply, STATION_ID, loraLink.sequence(), &alarm)) {
+      loraLink.acknowledged();
+      remoteAlarm = alarm;
+      remoteAlarmAt = now;
     }
   }
-}
-
-bool handleLoRaTimeout() {
-  nodeDiag.loraRetryCount++;
-  Serial.print(F("[LORA][WARN] ACK timeout, retry "));
-  Serial.print(nodeDiag.loraRetryCount);
-  Serial.print(F("/"));
-  Serial.println(LORA_MAX_RETRIES);
-
-  if (nodeDiag.loraRetryCount >= LORA_MAX_RETRIES) {
-    nodeDiag.loraOk = false;
-    Serial.println(F("[LORA][ERR] Max retries reached; entering recovery backoff"));
-    return false;
-  }
-  return true;
 }
 
 void setup() {
   Serial.begin(115200);
-  Serial.println(F("Cloudburst ESP32 Node Initializing (Educational Prototype)..."));
-  if (!initSensors()) {
-    Serial.println(F("[INIT][ERR] Sensor/LoRa initialization check failed"));
-  }
-  nodeDiag.lastPacketAckMs = millis();
+  pinMode(RAIN_PIN, INPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(LED_PIN, OUTPUT);
+  attachInterrupt(digitalPinToInterrupt(RAIN_PIN), onRainTip, FALLING);
+
+  bool sensorOk = bme.begin(SDA_PIN, SCL_PIN);
+  radioOk = radio.begin(LORA_CS, LORA_RESET);
+  Serial.printf("[INIT] station=%s bme280=%s lora=%s\n", STATION_ID, sensorOk ? "OK" : "FAIL",
+                radioOk ? "OK" : "FAIL");
+  latest = bme.measure();
+  trend.add(tipCount, latest.valid, latest.pressureX10 / 10.0f);
+  lastSample = lastSensorTry = millis();
+  lastSend = millis() - SEND_INTERVAL_MS;
 }
 
 void loop() {
-  if ((millis() - nodeDiag.lastPacketAckMs) > LORA_TIMEOUT_MS) {
-    if (!handleLoRaTimeout()) {
-      nodeDiag.loraRetryCount = 0;
-      nodeDiag.lastPacketAckMs = millis();
-    }
+  uint32_t now = millis();
+  if (now - lastSample >= SAMPLE_INTERVAL_MS) {
+    lastSample = now;
+    readSensors(now);
+    trend.add(tipCount, latest.valid, latest.pressureX10 / 10.0f);
   }
-  resetAlarm(false);
-  reportCommunicationStatus();
-  delay(1000);
+  updateAlarm(now);
+  if (loraLink.idle() && now - lastSend >= SEND_INTERVAL_MS) {
+    lastSend = now;
+    readSensors(now);
+    preparePacket(now);
+  }
+  runLink(now);
+  delay(5);
 }
