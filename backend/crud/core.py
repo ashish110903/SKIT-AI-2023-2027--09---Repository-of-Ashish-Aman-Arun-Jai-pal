@@ -66,8 +66,8 @@ def create_alert_record(db: Session, station_id: str, severity: str, desc: str, 
     return alert
 
 def get_active_alerts(db: Session):
-    """Retrieves all unacknowledged active alerts."""
+    """Retrieves alerts that are neither acknowledged nor over."""
     return db.query(AlertRecord)\
-             .filter(AlertRecord.acknowledged == False)\
+             .filter(AlertRecord.acknowledged.is_(False), AlertRecord.resolved_at.is_(None))\
              .order_by(AlertRecord.created_at.desc())\
              .all()

@@ -5,9 +5,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import InterfaceError, OperationalError
 
 from backend.config import settings
-from backend.database import Base, engine
+from backend.database import engine
+from backend.db_upgrade import upgrade_database
 from backend.routes import api_router
 
 logging.basicConfig(
@@ -16,7 +18,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("cloudburst.api")
 
-Base.metadata.create_all(bind=engine)
+upgrade_database(engine)
 
 app = FastAPI(title=settings.PROJECT_NAME, version="1.0.0")
 app.add_middleware(
@@ -63,6 +65,23 @@ async def http_exception_handler(request: Request, exc: HTTPException):
             "error_type": "http_error",
             "detail": exc.detail,
         },
+        headers=exc.headers,
+    )
+
+
+@app.exception_handler(OperationalError)
+@app.exception_handler(InterfaceError)
+async def database_exception_handler(request: Request, exc: Exception):
+    """The gateway must not acknowledge a packet that was not stored, so this is never a 2xx."""
+    logger.error("Database unavailable on %s: %s", request.url.path, exc.__class__.__name__)
+    return JSONResponse(
+        status_code=503,
+        content={
+            "status": "error",
+            "error_type": "database_unavailable",
+            "message": "The database is not available. Send the reading again later.",
+        },
+        headers={"Retry-After": "10"},
     )
 
 

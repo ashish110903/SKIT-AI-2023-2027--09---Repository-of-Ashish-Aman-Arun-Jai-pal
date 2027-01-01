@@ -42,6 +42,7 @@ class AlertService:
         """
         level = self.classify(rain_rate, pressure_drop)
         if level is None:
+            self.clear_finished(db, station_id)
             return None
         recent = db.query(AlertRecord).filter(
             AlertRecord.station_id == station_id,
@@ -55,6 +56,31 @@ class AlertService:
         score = ml_service.predict_risk(rain_rate, pressure_drop, 0.0, humidity or 0.0)["probability"]
         alert = crud.create_alert_record(db, station_id, level, desc, prob=score)
         return {"id": alert.id, "stationId": station_id, "level": level, "desc": desc, "probability": score}
+
+
+    def clear_finished(self, db: Session, station_id: str) -> int:
+        """End alerts after ALERT_CLEAR_MINUTES of normal readings.
+
+        Silence is not treated as normal: readings must cover the whole quiet period.
+        """
+        now = utcnow()
+        start = now - timedelta(minutes=settings.ALERT_CLEAR_MINUTES)
+        active = db.query(AlertRecord).filter(
+            AlertRecord.station_id == station_id, AlertRecord.resolved_at.is_(None), AlertRecord.created_at <= start,
+        ).all()
+        if not active:
+            return 0
+        readings = crud.get_readings_since(db, station_id, start - timedelta(seconds=settings.OFFLINE_AFTER_SECONDS), now)
+        times = [r.recorded_at for r in readings]
+        longest_gap = max((b - a for a, b in zip(times, times[1:] + [now])), default=now - start)
+        if not times or times[0] > start or longest_gap.total_seconds() > settings.OFFLINE_AFTER_SECONDS:
+            return 0
+        if any(self.classify(r.rainfall_rate, r.pressure_drop_rate or 0.0) for r in readings if r.recorded_at >= start):
+            return 0
+        for alert in active:
+            alert.resolved_at = now
+        db.commit()
+        return len(active)
 
 
 alert_service = AlertService()

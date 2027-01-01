@@ -19,6 +19,7 @@ class Station(Base):
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
     is_active = Column(Boolean, default=True)
+    mm_per_tip = Column(Float, nullable=True)  # bench calibration; config.MM_PER_TIP when empty
 
     readings = relationship("SensorReading", back_populates="station")
     alerts = relationship("AlertRecord", back_populates="station")
@@ -53,6 +54,7 @@ class AlertRecord(Base):
     probability = Column(Float, default=0.0)
     acknowledged = Column(Boolean, default=False)
     acknowledged_at = Column(DateTime, nullable=True)
+    resolved_at = Column(DateTime, nullable=True)  # conditions returned to normal
     created_at = Column(DateTime, default=utcnow, index=True)
 
     station = relationship("Station", back_populates="alerts")

@@ -29,7 +29,9 @@ class Settings(BaseModel):
     MAX_FUTURE_SKEW_SECONDS: int = 300
     ALERT_MAX_READING_AGE_SECONDS: int = 900
     ALERT_REPEAT_MINUTES: int = 15
+    ALERT_CLEAR_MINUTES: int = 30  # quiet time before an alert ends by itself
     MM_PER_TIP: float = 0.2794
+    INGEST_MAX_PER_MINUTE: int = 600
     # When set, ingestion requests must send this value in the X-API-Key header.
     INGEST_API_KEY: Optional[str] = os.getenv("INGEST_API_KEY") or None
 

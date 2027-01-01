@@ -4,10 +4,14 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
+from backend import crud
 from backend.config import settings
-from backend.database import Base, engine
+from backend.database import Base, SessionLocal, engine
+from backend.db_upgrade import upgrade_database
 from backend.main import app
+from backend.middleware.rate_limit import RateLimiter
 from backend.services.lora_frames import FrameError, checksum, parse_frame
 from backend.timeutil import iso_utc, utcnow
 
@@ -178,3 +182,103 @@ def test_gauge_warning_always_matches_an_alert():
     assert client.get(f"{V1}/predict/status?station_id=STN-02").json()["risk_level"] == "WATCH"
     client.post(f"{V1}/sensors/telemetry", json=packet(rainfall_rate=70.0, pressure_drop_rate=-6.8))
     assert client.get(f"{V1}/predict/status?station_id=STN-02").json()["risk_level"] == "WARNING"
+
+
+def test_hourly_summary_separates_hours():
+    now = utcnow().replace(minute=30, second=0, microsecond=0) - timedelta(hours=1)
+    for hours_ago, rate in ((2, 6.0), (0, 30.0)):
+        for minute in (0, 10):
+            at = now - timedelta(hours=hours_ago) + timedelta(minutes=minute)
+            client.post(f"{V1}/sensors/telemetry", json=packet(timestamp=iso_utc(at), rainfall_rate=rate))
+    rows = client.get(f"{V1}/sensors/summary?station_id=STN-02&hours=6").json()
+    assert [(r["readings"], r["max_rain_rate"]) for r in rows] == [(2, 6.0), (2, 30.0)]
+    assert rows[0]["rain_mm"] == pytest.approx(1.0)
+    assert client.get(f"{V1}/sensors/summary?station_id=STN-03").json() == []
+
+
+def test_csv_export_and_safe_file_name():
+    client.post(f"{V1}/sensors/telemetry", json=packet())
+    res = client.get(f"{V1}/sensors/export.csv?station_id=STN-02")
+    lines = res.text.split()
+    assert lines[0].startswith("timestamp,station_id,rainfall_mm") and len(lines) == 2
+    assert client.get(f"{V1}/sensors/export.csv", params={"station_id": 'a"\r\nX: 1'}).status_code == 422
+
+
+def raise_warning(minutes_ago):
+    with SessionLocal() as db:
+        crud.ensure_station(db, "STN-02")
+        alert = crud.create_alert_record(db, "STN-02", "WARNING", "test")
+        alert.created_at = utcnow() - timedelta(minutes=minutes_ago)
+        db.commit()
+
+
+def test_alert_ends_after_a_full_quiet_period():
+    raise_warning(40)
+    for ago in range(32, 0, -4):
+        client.post(f"{V1}/sensors/telemetry", json=packet(minutes_ago=ago))
+    client.post(f"{V1}/sensors/telemetry", json=packet())
+    assert client.get(f"{V1}/alerts/active").json() == []
+    history = client.get(f"{V1}/alerts/history").json()[0]
+    assert history["resolvedAt"] and not history["acknowledged"]
+
+
+@pytest.mark.parametrize("readings", [
+    [(0, 1.0)],                                                  # the station was silent
+    [(ago, 25.0 if ago == 12 else 1.0) for ago in range(32, -1, -4)],  # still raining hard 12 minutes ago
+])
+def test_alert_stays_active_without_proof_that_it_is_over(readings):
+    raise_warning(40)
+    for ago, rate in readings:
+        client.post(f"{V1}/sensors/telemetry", json=packet(minutes_ago=ago, rainfall_rate=rate))
+    assert any(a["level"] == "WARNING" for a in client.get(f"{V1}/alerts/active").json())
+
+
+def test_old_database_gets_new_columns_and_keeps_its_data(tmp_path):
+    old = create_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    with old.begin() as db:
+        db.execute(text("CREATE TABLE alert_records (id INTEGER PRIMARY KEY, station_id VARCHAR(32), severity VARCHAR(32) "
+                        "NOT NULL, description VARCHAR(512) NOT NULL, acknowledged BOOLEAN, created_at DATETIME)"))
+        db.execute(text("INSERT INTO alert_records (id, severity, description) VALUES (1, 'WATCH', 'kept')"))
+    assert "alert_records.resolved_at" in upgrade_database(old)
+    assert upgrade_database(old) == []
+    with old.connect() as db:
+        assert db.execute(text("SELECT description, resolved_at FROM alert_records")).all() == [("kept", None)]
+    old.dispose()
+
+
+def test_rate_limit_blocks_then_recovers():
+    limiter = RateLimiter(2)
+    assert [limiter.retry_after("a", t) for t in (0, 1, 2)] == [0, 0, 58]
+    assert limiter.retry_after("b", 2) == 0
+    assert limiter.retry_after("a", 60.5) == 0
+
+
+def test_too_many_readings_return_429(monkeypatch):
+    monkeypatch.setattr("backend.middleware.rate_limit.rate_limiter", RateLimiter(1))
+    assert client.post(f"{V1}/sensors/telemetry", json=packet()).status_code == 201
+    res = client.post(f"{V1}/sensors/telemetry", json=packet(minutes_ago=1))
+    assert res.status_code == 429 and int(res.headers["Retry-After"]) > 0
+
+
+def test_database_failure_returns_503_without_details():
+    Base.metadata.drop_all(bind=engine)
+    res = client.get(f"{V1}/alerts/active")
+    assert res.status_code == 503 and "alert_records" not in res.text
+
+
+def test_station_calibration_changes_the_rain_amount():
+    url = f"{V1}/stations/STN-02/calibration"
+    assert client.put(url, json={"mm_per_tip": 27.9}).status_code == 422
+    assert client.put(f"{V1}/stations/NOPE/calibration", json={"mm_per_tip": 0.2}).status_code == 404
+    assert client.put(url, json={"mm_per_tip": 0.2}).status_code == 200
+    client.post(f"{V1}/sensors/lora", json={"frame": frame(1, 0, 30)})
+    client.post(f"{V1}/sensors/lora", json={"frame": frame(2, 10, 60)})
+    assert client.get(f"{V1}/sensors/latest?station_id=STN-02").json()["rainAccum1h"] == pytest.approx(2.0)
+    station = next(s for s in client.get(f"{V1}/stations").json() if s["id"] == "STN-02")
+    assert station["calibrated"] and station["mm_per_tip"] == 0.2
+
+
+def test_new_device_faults_are_named():
+    client.post(f"{V1}/sensors/lora", json={"frame": frame(1, 0, 30, flags="70")})
+    station = next(s for s in client.get(f"{V1}/stations").json() if s["id"] == "STN-02")
+    assert len(station["device"]["issues"]) == 3
