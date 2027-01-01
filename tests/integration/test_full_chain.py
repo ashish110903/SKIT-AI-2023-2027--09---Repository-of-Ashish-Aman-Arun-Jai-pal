@@ -83,3 +83,24 @@ def test_sensor_packet_to_alarm_and_back(chain):
     assert send(3, 210, "NA") == "0", "the alarm stops after the operator acknowledges"
     device = next(s for s in get("/stations") if s["id"] == STATION)["device"]
     assert device["issues"] == ["BME280 not responding"]
+
+
+def test_calibration_and_exported_data_reach_the_ml_module(chain, tmp_path):
+    send, get, api, bridge = chain
+    request = urllib.request.Request(f"{api}/stations/{STATION}/calibration", b'{"mm_per_tip": 0.2}',
+                                     {"Content-Type": "application/json"}, method="PUT")
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert response.status == 200
+    before = get(f"/sensors/latest?station_id={STATION}")["rainAccum1h"]
+    send(4, 220, 6507)
+    assert get(f"/sensors/latest?station_id={STATION}")["rainAccum1h"] == pytest.approx(before + 2.0, abs=0.02)
+    assert sum(h["rain_mm"] for h in get(f"/sensors/summary?station_id={STATION}")) == pytest.approx(before + 2.0, abs=0.05)
+
+    from ml.data.load_csv import check_dataset, read_rows
+
+    file = tmp_path / "export.csv"
+    with urllib.request.urlopen(f"{api}/sensors/export.csv?station_id={STATION}", timeout=5) as response:
+        file.write_bytes(response.read())
+    clean, report = check_dataset(read_rows(file))
+    assert report["rows"] == 4 and report["missing"] == 1  # the packet sent without BME280 values
+    assert sum(r["rain_mm"] for r in clean) == pytest.approx(before + 2.0, abs=0.05)
