@@ -123,7 +123,7 @@ def store_reading(
 def store_frame(db: Session, frame: NodeFrame, rssi: Optional[int], snr: Optional[float]) -> dict:
     """Store a LoRa frame. Returns whether it was a repeat and whether to sound the alarm."""
     now = utcnow()
-    crud.ensure_station(db, frame.station_id)
+    station = crud.ensure_station(db, frame.station_id)
     status = db.get(DeviceStatus, frame.station_id)
     duplicate = bool(status and status.sequence == frame.sequence and frame.uptime_s <= status.uptime_s + 120
                      and frame.uptime_s >= status.uptime_s)
@@ -142,7 +142,7 @@ def store_frame(db: Session, frame: NodeFrame, rssi: Optional[int], snr: Optiona
         status.battery_mv, status.flags = frame.battery_mv, frame.flags
         status.last_seen, status.rssi, status.snr = now, rssi, snr
         reading, _ = store_reading(
-            db, frame.station_id, recorded_at=now, rainfall_mm=round(tips * settings.MM_PER_TIP, 4),
+            db, frame.station_id, recorded_at=now, rainfall_mm=round(tips * (station.mm_per_tip or settings.MM_PER_TIP), 4),
             pressure=frame.pressure_hpa, temperature=frame.temperature_c, humidity=frame.humidity_pct,
             battery_pct=battery_percent(frame.battery_mv), signal_rssi=rssi,
         )

@@ -264,3 +264,21 @@ def test_database_failure_returns_503_without_details():
     Base.metadata.drop_all(bind=engine)
     res = client.get(f"{V1}/alerts/active")
     assert res.status_code == 503 and "alert_records" not in res.text
+
+
+def test_station_calibration_changes_the_rain_amount():
+    url = f"{V1}/stations/STN-02/calibration"
+    assert client.put(url, json={"mm_per_tip": 27.9}).status_code == 422
+    assert client.put(f"{V1}/stations/NOPE/calibration", json={"mm_per_tip": 0.2}).status_code == 404
+    assert client.put(url, json={"mm_per_tip": 0.2}).status_code == 200
+    client.post(f"{V1}/sensors/lora", json={"frame": frame(1, 0, 30)})
+    client.post(f"{V1}/sensors/lora", json={"frame": frame(2, 10, 60)})
+    assert client.get(f"{V1}/sensors/latest?station_id=STN-02").json()["rainAccum1h"] == pytest.approx(2.0)
+    station = next(s for s in client.get(f"{V1}/stations").json() if s["id"] == "STN-02")
+    assert station["calibrated"] and station["mm_per_tip"] == 0.2
+
+
+def test_new_device_faults_are_named():
+    client.post(f"{V1}/sensors/lora", json={"frame": frame(1, 0, 30, flags="70")})
+    station = next(s for s in client.get(f"{V1}/stations").json() if s["id"] == "STN-02")
+    assert len(station["device"]["issues"]) == 3
