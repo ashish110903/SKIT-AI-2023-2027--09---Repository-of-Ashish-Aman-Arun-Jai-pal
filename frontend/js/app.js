@@ -101,6 +101,19 @@
   }
 
   /**
+   * Colour each station dot by its real state: live, stale, offline or unavailable
+   */
+  function updateStationStates(stations) {
+    stations.forEach(({ id, state }) => {
+      const tab = document.getElementById(`tab-${id}`);
+      if (!tab) return;
+      tab.classList.remove('live', 'stale', 'offline', 'unavailable');
+      tab.classList.add(state);
+      tab.title = `Data: ${state}`;
+    });
+  }
+
+  /**
    * Update the live digital clock and date
    */
   function updateClock() {
@@ -191,6 +204,7 @@
     getStations: () => STATIONS,
     updateKpiCards,
     clearReadings,
+    updateStationStates,
     formatValue,
     switchStation
   };
