@@ -95,6 +95,38 @@ def event_results(predicted, groups, times, onsets):
     }
 
 
+def make_models(seed):
+    return {
+        "logistic_regression": LogisticRegression(class_weight="balanced", max_iter=2000, C=1.0),
+        "random_forest": RandomForestClassifier(
+            n_estimators=150, min_samples_leaf=10, class_weight="balanced_subsample", random_state=seed, n_jobs=2
+        ),
+    }
+
+
+def cross_validate(x, y, groups, times, onsets, rule, seed, folds=5):
+    """Every episode is tested once, by a model that never saw it. Gives far more test events than one split."""
+    predicted = {name: np.zeros(len(y), dtype=int) for name in ("logistic_regression", "random_forest")}
+    per_fold = {name: [] for name in predicted}
+    for fold in range(folds):
+        test, valid = groups % folds == fold, groups % folds == (fold + 1) % folds
+        train = ~test & ~valid
+        mean, std = x[train].mean(axis=0), x[train].std(axis=0)
+        z = (x - mean) / np.where(std == 0, 1.0, std)
+        for name, model in make_models(seed).items():
+            model.fit(z[train], y[train])
+            threshold = pick_threshold(y[valid], model.predict_proba(z[valid])[:, 1])
+            predicted[name][test] = model.predict_proba(z[test])[:, 1] >= threshold
+            per_fold[name].append(classification_metrics(y[test], predicted[name][test])["f1"])
+    predicted["rule_based"] = rule
+    report = {}
+    for name, values in predicted.items():
+        report[name] = {**classification_metrics(y, values == 1), **event_results(values == 1, groups, times, onsets)}
+        if name in per_fold:
+            report[name]["f1_by_fold"] = per_fold[name]
+    return report
+
+
 def run(episodes=600, seed=7):
     rows, quality = clean_series(make_dataset(episodes, seed))
     x, y, groups, times, onsets, rule = build_samples(rows)
@@ -104,10 +136,7 @@ def run(episodes=600, seed=7):
     std[std == 0] = 1.0
     z = (x - mean) / std
 
-    logistic = LogisticRegression(class_weight="balanced", max_iter=2000, C=1.0).fit(z[train], y[train])
-    forest = RandomForestClassifier(
-        n_estimators=150, min_samples_leaf=10, class_weight="balanced_subsample", random_state=seed, n_jobs=2
-    ).fit(z[train], y[train])
+    logistic, forest = (model.fit(z[train], y[train]) for model in make_models(seed).values())
 
     results = {}
     test_times = [t for t, keep in zip(times, test) if keep]
@@ -133,6 +162,7 @@ def run(episodes=600, seed=7):
         "samples": {"train": int(train.sum()), "validation": int(valid.sum()), "test": int(test.sum())},
         "positive_share_test": round(float(y[test].mean()), 4),
         "results_on_test_set": results,
+        "cross_validation": cross_validate(x, y, groups, times, onsets, rule, seed),
         "permutation_importance": {n: round(float(v), 4) for n, v in zip(FEATURES, importance.importances_mean)},
     }
     model = {
