@@ -2,11 +2,26 @@
 <html lang='en'>
 <head>
   <meta charset='UTF-8'>
+  <meta name='viewport' content='width=device-width, initial-scale=1.0'>
   <title>Cloud Burst Early Warning System</title>
   <link rel='stylesheet' href='css/variables.css'>
 </head>
 <body>
-  <header id='main-header'><h1>Cloudburst Early Warning Portal</h1></header>
-  <main id='app-container'></main>
+  <header id='main-header'>
+    <h1>Cloudburst Early Warning Portal</h1>
+    <div id='connection-status' aria-live='polite'>
+      <span>API Status: <strong id='api-status-badge'>Connecting...</strong></span>
+      <span>Last Update: <strong id='last-updated-ts'>Never</strong></span>
+    </div>
+  </header>
+  <main id='app-container'>
+    <section id='sensor-health-section' aria-label='Station Sensor Health'>
+      <h2>Station Sensor Health</h2>
+      <div id='sensor-health-loading'>Loading station telemetry...</div>
+      <div id='sensor-health-empty' hidden>No station telemetry available.</div>
+      <ul id='sensor-health-list'></ul>
+    </section>
+  </main>
+  <script src='js/sensor_health.js'></script>
 </body>
 </html>
