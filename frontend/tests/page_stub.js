@@ -13,7 +13,7 @@ class Element {
     const names = () => this.className.split(/\s+/).filter(Boolean);
     this.classList = {
       add: n => { if (!names().includes(n)) this.className = [...names(), n].join(' '); },
-      remove: n => { this.className = names().filter(x => x !== n).join(' '); },
+      remove: (...gone) => { this.className = names().filter(x => !gone.includes(x)).join(' '); },
       contains: n => names().includes(n)
     };
   }

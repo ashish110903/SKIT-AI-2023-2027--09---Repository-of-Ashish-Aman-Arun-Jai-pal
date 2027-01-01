@@ -134,7 +134,10 @@
         prediction ? prediction.probability : null, prediction?.factors, prediction?.risk_level || 'UNKNOWN'
       );
       if (alerts) window.AlertsManager?.syncAlerts(alerts);
-      if (stations) window.SensorHealth?.recordDevice(station, stations.find(s => s.id === station)?.device);
+      if (stations) {
+        window.App.updateStationStates(stations);
+        window.SensorHealth?.recordDevice(station, stations.find(s => s.id === station)?.device);
+      }
     } finally {
       syncing = false;
       // The station was changed during this cycle, so load the new one now.
