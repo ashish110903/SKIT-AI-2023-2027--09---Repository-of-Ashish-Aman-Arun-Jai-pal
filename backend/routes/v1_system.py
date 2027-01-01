@@ -26,7 +26,7 @@ FLAG_NAMES = {
     FLAG_ALARM_ACTIVE: "Local alarm sounding",
     FLAG_BME_STUCK: "BME280 readings are not changing",
     FLAG_CALIBRATING: "Rain gauge calibration running; rain is not counted",
-    FLAG_RESET_AFTER_HANG: "Node restarted after a program hang",
+    FLAG_RESET_AFTER_HANG: "Node restarted after a program fault",
 }
 
 
