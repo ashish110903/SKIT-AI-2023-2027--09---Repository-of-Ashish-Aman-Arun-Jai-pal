@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from backend import crud
 from backend.database import get_db
+from backend.services.alert_service import alert_service
 from backend.services.ml_client import ml_client, readings_for_ml
 from backend.services.ml_service import ml_service
 from backend.services.reading_service import freshness
@@ -16,8 +17,6 @@ from backend.timeutil import iso_utc
 
 router = APIRouter(prefix="/predict", tags=["AI/ML Prediction"])
 
-TIERS = ["NORMAL", "WATCH", "WARNING"]
-ML_TO_TIER = {"LOW": "NORMAL", "MODERATE": "WATCH", "HIGH": "WATCH", "CRITICAL": "WARNING"}
 
 
 @router.get("/status", response_model=dict)
@@ -25,7 +24,10 @@ def get_prediction_status(
     station_id: str = Query("STN-01", description="Station Identifier"),
     db: Session = Depends(get_db),
 ):
-    """Risk for the dashboard gauge: the higher of the heuristic index and the ml/ assessment.
+    """Risk for the dashboard gauge.
+
+    WARNING comes only from the alert rules, so the gauge and the alarm always agree. The
+    heuristic index and the ml/ assessment can raise the level to WATCH.
 
     With no recent reading the level is UNKNOWN. It is never reported as normal.
     """
@@ -41,12 +43,13 @@ def get_prediction_status(
     )
     readings = readings_for_ml(db, station_id, latest.recorded_at)
     assessment = ml_client.assess(readings)
-    # Without usable pressure data the ml/ result says nothing about the weather.
-    ml_tier = ML_TO_TIER.get(assessment["risk_level"], "NORMAL") if assessment.get("valid_readings", len(readings)) else "NORMAL"
+    level = alert_service.classify(latest.rainfall_rate, latest.pressure_drop_rate or 0.0) or "NORMAL"
+    if level == "NORMAL" and (index["risk_level"] != "NORMAL" or assessment["risk_level"] != "LOW"):
+        level = "WATCH"
     return {
         **index,
         "station_id": station_id,
-        "risk_level": max(index["risk_level"], ml_tier, key=TIERS.index),
+        "risk_level": level,
         "score_type": "heuristic index, not a calibrated probability",
         "ml_assessment": assessment,
         "data_state": state,

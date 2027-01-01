@@ -11,17 +11,12 @@ from backend.config import settings
 def readings_for_ml(db: Session, station_id: str, until) -> list:
     """Last hour of stored readings in the format used by ml/."""
     rows = crud.get_readings_since(db, station_id, until - timedelta(minutes=settings.TREND_WINDOW_MINUTES), until)
-    result, previous = [], None
+    result = []
     for row in rows:
         if row.pressure is None or row.humidity is None:
             continue  # failed sensor: the rain rules in alert_service still apply
-        rain = row.rainfall_mm
-        if rain is None:  # the station sent a rate, so convert it to an amount
-            minutes = min((row.recorded_at - previous).total_seconds() / 60, 10) if previous else 0
-            rain = row.rainfall_rate * minutes / 60
-        previous = row.recorded_at
         result.append({
-            "timestamp": row.recorded_at.isoformat() + "+00:00", "rain_mm": rain,
+            "timestamp": row.recorded_at.isoformat() + "+00:00", "rain_mm": row.rainfall_mm or 0.0,
             "pressure_hpa": row.pressure, "humidity_pct": row.humidity,
         })
     return result

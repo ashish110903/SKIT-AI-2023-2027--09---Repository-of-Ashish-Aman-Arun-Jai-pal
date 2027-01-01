@@ -29,7 +29,7 @@ class SensorReading(Base):
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     station_id = Column(String(32), ForeignKey("stations.id"), index=True)
-    rainfall_mm = Column(Float, nullable=True)   # rain since the previous packet, when sent
+    rainfall_mm = Column(Float, nullable=True)   # rain since the previous packet, sent or worked out
     rainfall_rate = Column(Float, nullable=False)
     rain_accum_1h = Column(Float, default=0.0)
     pressure = Column(Float, nullable=True)
