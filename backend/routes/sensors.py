@@ -2,9 +2,12 @@ from datetime import datetime, timedelta, timezone
 import logging
 from typing import Dict, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from backend.database import SessionLocal
+from backend.routes.security import require_ingest_key
 from backend.schemas import SensorTelemetrySchema
+from backend.services.reading_service import DuplicateReading, store_reading
 
 logger = logging.getLogger("cloudburst.telemetry")
 
@@ -16,7 +19,6 @@ MAX_FUTURE_SKEW_SECONDS = 300
 
 # In-memory station telemetry cache keyed by station_id for fast latest retrieval
 _LATEST_BY_STATION: Dict[str, dict] = {}
-_SEEN_KEYS: set = set()
 
 
 def _normalize_utc(dt: datetime) -> datetime:
@@ -39,10 +41,9 @@ def compute_freshness_state(recorded_at: datetime, now: Optional[datetime] = Non
 def reset_telemetry_store():
     """Clear in-memory telemetry cache (primarily for deterministic testing)."""
     _LATEST_BY_STATION.clear()
-    _SEEN_KEYS.clear()
 
 
-@router.post("/ingest")
+@router.post("/ingest", dependencies=[Depends(require_ingest_key)])
 def ingest_telemetry(data: SensorTelemetrySchema):
     """Ingest and validate station telemetry with duplicate and timestamp checks."""
     now = datetime.now(timezone.utc)
@@ -58,18 +59,15 @@ def ingest_telemetry(data: SensorTelemetrySchema):
             detail="Telemetry timestamp cannot be more than 5 minutes in the future.",
         )
 
-    dedup_key = (data.station_id, ts.isoformat())
-    if dedup_key in _SEEN_KEYS:
-        logger.info(
-            "Duplicate telemetry rejected",
-            extra={"station_id": data.station_id, "timestamp": ts.isoformat()},
-        )
-        raise HTTPException(
-            status_code=409,
-            detail=f"Duplicate telemetry for station '{data.station_id}' at {ts.isoformat()}.",
-        )
+    try:
+        with SessionLocal() as db:
+            store_reading(
+                db, data.station_id, recorded_at=ts, rainfall_mm=data.rainfall_mm,
+                pressure=data.pressure_hpa, temperature=data.temperature_c, humidity=data.humidity_pct,
+            )
+    except DuplicateReading as error:
+        raise HTTPException(status_code=409, detail=str(error))
 
-    _SEEN_KEYS.add(dedup_key)
     freshness = compute_freshness_state(ts, now)
     entry = {
         "station_id": data.station_id,

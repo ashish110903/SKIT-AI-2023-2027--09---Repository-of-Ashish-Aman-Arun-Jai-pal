@@ -9,8 +9,10 @@ from typing import Dict, Any
 
 class MLInferenceService:
     """
-    ML scoring adapter integrating Aman Sharma's trained model logic 
-    with real-time backend sensor streams.
+    Heuristic risk index for real-time backend sensor streams.
+
+    The weights were chosen by hand. The result is an index from 0 to 100, not a
+    calibrated probability; the "probability" key is kept for the dashboard.
     """
     @staticmethod
     def predict_risk(rain_rate: float, pressure_drop: float, temp: float, humidity: float) -> Dict[str, Any]:
@@ -44,7 +46,7 @@ class MLInferenceService:
             "probability": prob_pct,
             "risk_level": level,
             "factors": {
-                "pressureDrop": f"{'Critical plunge' if pressure_drop <= -3.0 else 'Nominal'} ({pressure_drop} hPa/15m)",
+                "pressureDrop": f"{'Critical plunge' if pressure_drop <= -3.0 else 'Nominal'} ({pressure_drop} hPa/h)",
                 "rainSpike": f"{'Torrential spike' if rain_rate >= 50 else 'Moderate/Low'} ({rain_rate} mm/h)",
                 "moisture": f"{'Saturated' if humidity >= 90 else 'Moderate'} ({humidity}% RH)"
             }

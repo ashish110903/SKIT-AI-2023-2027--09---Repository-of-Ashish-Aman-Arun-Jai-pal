@@ -1,10 +1,13 @@
 import logging
+import math
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from backend.config import settings
+from backend.database import Base, engine
 from backend.routes import api_router
 
 logging.basicConfig(
@@ -13,7 +16,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger("cloudburst.api")
 
-app = FastAPI(title="Cloudburst Early Warning System")
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title=settings.PROJECT_NAME, version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -21,6 +26,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(api_router)
+
+
+def _json_safe(value):
+    """NaN and infinity are not valid JSON, so report them as text."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v) for v in value]
+    return value if isinstance(value, (str, int, float, bool, type(None))) else str(value)
 
 
 @app.exception_handler(RequestValidationError)
@@ -32,7 +48,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             "status": "error",
             "error_type": "validation_error",
             "message": "Invalid or incomplete sensor telemetry payload.",
-            "details": exc.errors(),
+            "details": _json_safe(exc.errors()),
         },
     )
 
@@ -65,4 +81,10 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 @app.get("/")
 def root():
-    return {"system": "Cloudburst Early Warning API", "status": "online"}
+    return {
+        "system": "Cloudburst Early Warning API",
+        "project": settings.PROJECT_NAME,
+        "author": "Ashish Sharma (Backend Lead)",
+        "status": "online",
+        "docs": "/docs",
+    }
