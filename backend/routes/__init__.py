@@ -1,5 +1,7 @@
 from fastapi import APIRouter
 from backend.routes.health import router as health_router
+from backend.routes.sensors import router as sensors_router
 
 api_router = APIRouter()
 api_router.include_router(health_router)
+api_router.include_router(sensors_router)
