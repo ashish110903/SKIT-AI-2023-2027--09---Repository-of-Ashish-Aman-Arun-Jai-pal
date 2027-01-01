@@ -7,7 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.config import settings
-from backend.database import Base, engine
+from backend.database import engine
+from backend.db_upgrade import upgrade_database
 from backend.routes import api_router
 
 logging.basicConfig(
@@ -16,7 +17,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger("cloudburst.api")
 
-Base.metadata.create_all(bind=engine)
+upgrade_database(engine)
 
 app = FastAPI(title=settings.PROJECT_NAME, version="1.0.0")
 app.add_middleware(

@@ -4,9 +4,12 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
 
+from backend import crud
 from backend.config import settings
-from backend.database import Base, engine
+from backend.database import Base, SessionLocal, engine
+from backend.db_upgrade import upgrade_database
 from backend.main import app
 from backend.services.lora_frames import FrameError, checksum, parse_frame
 from backend.timeutil import iso_utc, utcnow
@@ -198,3 +201,45 @@ def test_csv_export_and_safe_file_name():
     lines = res.text.split()
     assert lines[0].startswith("timestamp,station_id,rainfall_mm") and len(lines) == 2
     assert client.get(f"{V1}/sensors/export.csv", params={"station_id": 'a"\r\nX: 1'}).status_code == 422
+
+
+def raise_warning(minutes_ago):
+    with SessionLocal() as db:
+        crud.ensure_station(db, "STN-02")
+        alert = crud.create_alert_record(db, "STN-02", "WARNING", "test")
+        alert.created_at = utcnow() - timedelta(minutes=minutes_ago)
+        db.commit()
+
+
+def test_alert_ends_after_a_full_quiet_period():
+    raise_warning(40)
+    for ago in range(32, 0, -4):
+        client.post(f"{V1}/sensors/telemetry", json=packet(minutes_ago=ago))
+    client.post(f"{V1}/sensors/telemetry", json=packet())
+    assert client.get(f"{V1}/alerts/active").json() == []
+    history = client.get(f"{V1}/alerts/history").json()[0]
+    assert history["resolvedAt"] and not history["acknowledged"]
+
+
+@pytest.mark.parametrize("readings", [
+    [(0, 1.0)],                                                  # the station was silent
+    [(ago, 25.0 if ago == 12 else 1.0) for ago in range(32, -1, -4)],  # still raining hard 12 minutes ago
+])
+def test_alert_stays_active_without_proof_that_it_is_over(readings):
+    raise_warning(40)
+    for ago, rate in readings:
+        client.post(f"{V1}/sensors/telemetry", json=packet(minutes_ago=ago, rainfall_rate=rate))
+    assert any(a["level"] == "WARNING" for a in client.get(f"{V1}/alerts/active").json())
+
+
+def test_old_database_gets_new_columns_and_keeps_its_data(tmp_path):
+    old = create_engine(f"sqlite:///{(tmp_path / 'old.db').as_posix()}")
+    with old.begin() as db:
+        db.execute(text("CREATE TABLE alert_records (id INTEGER PRIMARY KEY, station_id VARCHAR(32), severity VARCHAR(32) "
+                        "NOT NULL, description VARCHAR(512) NOT NULL, acknowledged BOOLEAN, created_at DATETIME)"))
+        db.execute(text("INSERT INTO alert_records (id, severity, description) VALUES (1, 'WATCH', 'kept')"))
+    assert "alert_records.resolved_at" in upgrade_database(old)
+    assert upgrade_database(old) == []
+    with old.connect() as db:
+        assert db.execute(text("SELECT description, resolved_at FROM alert_records")).all() == [("kept", None)]
+    old.dispose()

@@ -148,7 +148,7 @@ def store_frame(db: Session, frame: NodeFrame, rssi: Optional[int], snr: Optiona
         )
     alarm = db.query(AlertRecord).filter(
         AlertRecord.station_id == frame.station_id, AlertRecord.severity == "WARNING",
-        AlertRecord.acknowledged.is_(False),
+        AlertRecord.acknowledged.is_(False), AlertRecord.resolved_at.is_(None),
     ).first() is not None
     return {"duplicate": duplicate, "reading": reading, "alarm": alarm}
 

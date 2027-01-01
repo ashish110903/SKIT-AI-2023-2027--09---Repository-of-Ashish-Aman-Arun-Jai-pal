@@ -57,5 +57,5 @@ def get_stats(db: Session = Depends(get_db)):
         "readings_stored": db.query(SensorReading).count(),
         "live_stations": sum(freshness(row[0]) == "live" for row in last_seen),
         "alerts_raised": db.query(AlertRecord).count(),
-        "alerts_active": db.query(AlertRecord).filter(AlertRecord.acknowledged.is_(False)).count(),
+        "alerts_active": len(crud.get_active_alerts(db)),
     }

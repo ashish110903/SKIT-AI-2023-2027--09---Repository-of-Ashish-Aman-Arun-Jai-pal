@@ -70,7 +70,7 @@ def get_alert_history(
         {
             "id": a.id, "stationId": a.station_id, "level": a.severity, "desc": a.description,
             "time": iso_utc(a.created_at), "acknowledged": a.acknowledged,
-            "acknowledgedAt": iso_utc(a.acknowledged_at),
+            "acknowledgedAt": iso_utc(a.acknowledged_at), "resolvedAt": iso_utc(a.resolved_at),
         }
         for a in query.order_by(AlertRecord.created_at.desc()).limit(limit)
     ]
