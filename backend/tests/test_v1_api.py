@@ -11,6 +11,7 @@ from backend.config import settings
 from backend.database import Base, SessionLocal, engine
 from backend.db_upgrade import upgrade_database
 from backend.main import app
+from backend.middleware.rate_limit import RateLimiter
 from backend.services.lora_frames import FrameError, checksum, parse_frame
 from backend.timeutil import iso_utc, utcnow
 
@@ -243,3 +244,23 @@ def test_old_database_gets_new_columns_and_keeps_its_data(tmp_path):
     with old.connect() as db:
         assert db.execute(text("SELECT description, resolved_at FROM alert_records")).all() == [("kept", None)]
     old.dispose()
+
+
+def test_rate_limit_blocks_then_recovers():
+    limiter = RateLimiter(2)
+    assert [limiter.retry_after("a", t) for t in (0, 1, 2)] == [0, 0, 58]
+    assert limiter.retry_after("b", 2) == 0
+    assert limiter.retry_after("a", 60.5) == 0
+
+
+def test_too_many_readings_return_429(monkeypatch):
+    monkeypatch.setattr("backend.middleware.rate_limit.rate_limiter", RateLimiter(1))
+    assert client.post(f"{V1}/sensors/telemetry", json=packet()).status_code == 201
+    res = client.post(f"{V1}/sensors/telemetry", json=packet(minutes_ago=1))
+    assert res.status_code == 429 and int(res.headers["Retry-After"]) > 0
+
+
+def test_database_failure_returns_503_without_details():
+    Base.metadata.drop_all(bind=engine)
+    res = client.get(f"{V1}/alerts/active")
+    assert res.status_code == 503 and "alert_records" not in res.text

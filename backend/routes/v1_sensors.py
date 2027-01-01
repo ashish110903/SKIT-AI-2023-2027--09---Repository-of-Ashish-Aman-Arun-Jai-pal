@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from backend import crud
 from backend.crud.aggregation_crud import hourly_summary, start_of_period
 from backend.database import get_db
+from backend.middleware.rate_limit import limit_ingestion
 from backend.models import SensorReading
 from backend.routes.security import require_ingest_key
 from backend.schemas import LoRaUplink, SensorTelemetryCreate
@@ -25,6 +26,7 @@ from backend.timeutil import iso_utc, to_naive_utc, utcnow
 from backend.utils.exporter import export_telemetry_to_csv
 
 router = APIRouter(prefix="/sensors", tags=["Sensors Telemetry"])
+INGEST = [Depends(limit_ingestion), Depends(require_ingest_key)]
 
 
 def _store(db: Session, payload: SensorTelemetryCreate):
@@ -32,7 +34,7 @@ def _store(db: Session, payload: SensorTelemetryCreate):
     return store_reading(db, payload.station_id, recorded_at=payload.timestamp, **values)
 
 
-@router.post("/telemetry", status_code=201, dependencies=[Depends(require_ingest_key)])
+@router.post("/telemetry", status_code=201, dependencies=INGEST)
 def ingest_telemetry(payload: SensorTelemetryCreate, db: Session = Depends(get_db)):
     """Validate and store one reading, then check the alert rules."""
     try:
@@ -50,7 +52,7 @@ def ingest_telemetry(payload: SensorTelemetryCreate, db: Session = Depends(get_d
     }
 
 
-@router.post("/telemetry/batch", dependencies=[Depends(require_ingest_key)])
+@router.post("/telemetry/batch", dependencies=INGEST)
 def ingest_batch(packets: List[dict] = Body(..., min_length=1, max_length=500), db: Session = Depends(get_db)):
     """Store buffered readings. One bad packet does not block the others."""
     accepted, rejected = 0, []
@@ -66,7 +68,7 @@ def ingest_batch(packets: List[dict] = Body(..., min_length=1, max_length=500), 
     return {"accepted": accepted, "rejected": rejected}
 
 
-@router.post("/lora", dependencies=[Depends(require_ingest_key)])
+@router.post("/lora", dependencies=INGEST)
 def ingest_lora(uplink: LoRaUplink, db: Session = Depends(get_db)):
     """Store a raw LoRa frame and return the acknowledgement to transmit."""
     try:
