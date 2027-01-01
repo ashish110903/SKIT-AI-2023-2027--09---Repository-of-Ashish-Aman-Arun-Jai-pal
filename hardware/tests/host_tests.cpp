@@ -91,6 +91,42 @@ static void trends() {
   CHECK(calibratedMmPerTip(200, 100, 0) == 0.0f);
 }
 
+static void calibrationAndConsole() {
+  CalibrationSession c;
+  CHECK(c.rainTips(5) == 5);
+  c.start(5, 1000);
+  CHECK(c.active() && c.rainTips(40) == 5);
+  CHECK(!c.expired(1000 + CalibrationSession::TIMEOUT_MS - 1) && c.expired(1000 + CalibrationSession::TIMEOUT_MS));
+  CHECK(c.stop(77) == 72 && c.rainTips(77) == 5 && c.rainTips(80) == 8);
+  CHECK(c.stop(90) == 0);
+  c.start(80, 0);
+  CHECK(c.stop(90) == 10 && c.rainTips(91) == 9);
+  CHECK(!validMmPerTip(NAN) && !validMmPerTip(27.9f) && validMmPerTip(0.2794f));
+
+  CHECK(parseCommand("").type == CMD_EMPTY && parseCommand(" diag").type == CMD_DIAG);
+  CHECK(parseCommand("cal start").type == CMD_CAL_START);
+  Command stop = parseCommand("cal stop 200 100.5");
+  CHECK(stop.type == CMD_CAL_STOP && stop.a == 200 && stop.b == 100.5f);
+  for (const char *bad : {"cal stop 200", "cal stop -1 100", "cal stop 200 100 5", "set mmtip 27.9", "set mmtip nan", "x"})
+    CHECK(parseCommand(bad).type == CMD_BAD);
+  CHECK(parseCommand("set mmtip 0.2").type == CMD_SET_MM);
+}
+
+static void frozenSensor() {
+  StuckDetector s;
+  Measurement m = {true, 8000, 145, 800};
+  for (int i = 0; i < 60; ++i) s.add(m);
+  CHECK(!s.stuck());
+  s.add(m);
+  CHECK(s.stuck());
+  m.pressureX10 = 8001;
+  s.add(m);
+  CHECK(!s.stuck());
+  Measurement failed = {false, 0, 0, 0};
+  for (int i = 0; i < 100; ++i) s.add(failed);
+  CHECK(!s.stuck());  // a dead sensor has its own flag
+}
+
 static void compensation() {
   // Worked example from the Bosch BMP280 datasheet, which uses the same T and P formulas.
   Bme280Calibration c = {27504, 26435, -1000, 36477, -10685, 3024, 2855, 140, -7, 15500, -14600, 6000,
@@ -108,6 +144,8 @@ int main() {
   frames();
   linkRecovery();
   trends();
+  calibrationAndConsole();
+  frozenSensor();
   compensation();
   printf(failures ? "%d check(s) failed\n" : "All host checks passed\n", failures);
   return failures != 0;

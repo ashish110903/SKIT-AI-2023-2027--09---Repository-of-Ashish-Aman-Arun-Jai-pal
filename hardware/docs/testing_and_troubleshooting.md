@@ -33,17 +33,30 @@ Record the result, date, tester and evidence (photo or serial log) for each row.
 | 6 | Stop the gateway for 2 minutes, then start it | Retries, growing pauses, then recovery; no rain is lost | | | |
 | 7 | Disconnect the SX1276 and restart | `lora=FAIL`; no false success | | | |
 | 8 | Send a test warning from the backend | Buzzer and LED start, then stop after acknowledgement | | | |
-| 9 | Run for 24 hours | No restart; note the lost-packet count from `/api/v1/stations` | | | |
+| 9 | Type `diag`, then complete one calibration and restart the node | The saved mm per tip is still shown | | | |
+| 10 | Run for 24 hours | No restart; note the lost-packet count from `/api/v1/stations` | | | |
 
 ## Rain gauge calibration
 
 1. Measure the funnel opening and calculate its area in cm2.
-2. Pour a measured amount of water (for example 200 ml) slowly, over at least 20 minutes.
-3. Count the tips from the serial log.
-4. mm per tip = `water_ml * 10 / area_cm2 / tips`.
-5. Repeat three times. Put the average in `MM_PER_TIP` (`rain_gauge_isr.h`) **and** in `backend/config.py`.
+2. Open the serial monitor at 115200 (line ending: New Line) and type `cal start`. Rain is not counted until the calibration ends, so the water cannot raise a false alarm.
+3. Pour a measured amount of water (for example 200 ml) slowly, over at least 20 minutes.
+4. Type `cal stop <water ml> <funnel cm2>`, for example `cal stop 200 100`. The node calculates mm per tip and keeps it after a restart.
+5. Repeat three times. Save the average with `set mmtip <value>`.
+6. Send the same value to the backend with the `PUT` request that the node prints. Both need it: the node for its own alarm, the backend for the stored rain.
 
-Example: 200 ml, 100 cm2 and 72 tips give 0.278 mm per tip.
+Formula: `water_ml * 10 / area_cm2 / tips`. Example: 200 ml, 100 cm2 and 72 tips give 0.278 mm per tip. A calibration that is not finished ends by itself after one hour.
+
+## Diagnostics
+
+Type `diag` in the serial monitor. It shows the last reset reason, free memory, BME280 readings, tip count and switch state, calibration value, radio state and battery.
+
+| Shown on the dashboard | Meaning | What to do |
+|---|---|---|
+| BME280 not responding | No I2C answer | Check wiring and 3.3 V |
+| BME280 readings are not changing | The same three values for an hour | Restart, then replace the sensor |
+| Rain gauge calibration running | `cal start` was used | Finish with `cal stop` |
+| Node restarted after a program fault | The watchdog restarted a stopped program | Note when it happens and check the power supply |
 
 ## How the link recovers
 
