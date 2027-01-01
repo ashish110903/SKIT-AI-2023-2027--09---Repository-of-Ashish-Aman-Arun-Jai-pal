@@ -10,17 +10,12 @@
   let telemetryChart = null;
   let currentMode = 'combined'; // 'combined' | 'rainfall' | 'pressure'
 
-  // Rolling buffer configuration (last 12 readings)
-  const MAX_DATA_POINTS = 12;
-
-  // Initial synthetic mountain telemetry history
-  const chartData = {
-    labels: ['-55m', '-50m', '-45m', '-40m', '-35m', '-30m', '-25m', '-20m', '-15m', '-10m', '-5m', 'Now'],
-    rainfall: [0.0, 0.0, 0.2, 0.4, 0.8, 1.2, 2.5, 3.8, 4.2, 4.0, 3.5, 0.0],
-    pressure: [1014.2, 1014.0, 1013.9, 1013.8, 1013.6, 1013.5, 1013.4, 1013.2, 1013.1, 1013.0, 1013.1, 1013.2],
-    temperature: [22.4, 22.2, 22.0, 21.9, 21.8, 21.7, 21.6, 21.5, 21.4, 21.4, 21.5, 21.5],
-    humidity: [68, 69, 70, 71, 71, 72, 73, 73, 74, 74, 73, 72]
-  };
+  // Rolling buffer: 30 minutes of 30-second packets
+  const MAX_DATA_POINTS = 60;
+  const SERIES = ['rainfall', 'pressure', 'temperature', 'humidity'];
+  const chartData = { labels: [], rainfall: [], pressure: [], temperature: [], humidity: [] };
+  let lastTimestamp = null;
+  let loadNumber = 0;
 
   /**
    * Initialize Chart.js Instance
@@ -28,6 +23,10 @@
   function initChart() {
     const canvas = document.getElementById('telemetryChart');
     if (!canvas) return;
+    if (typeof Chart === 'undefined') {
+      canvas.parentElement.textContent = 'Graphs need an internet connection to load Chart.js. Other panels still work.';
+      return;
+    }
 
     const ctx = canvas.getContext('2d');
 
@@ -114,7 +113,7 @@
             position: 'left',
             title: { display: true, text: 'Rainfall (mm/h)', color: '#06b6d4', font: { size: 10 } },
             min: 0,
-            max: 100,
+            suggestedMax: 20,
             grid: { color: 'rgba(55, 65, 81, 0.2)' },
             ticks: { color: '#06b6d4', font: { size: 10 } }
           },
@@ -122,8 +121,7 @@
             type: 'linear',
             position: 'right',
             title: { display: true, text: 'Pressure (hPa)', color: '#f59e0b', font: { size: 10 } },
-            min: 990,
-            max: 1030,
+            grace: 1,
             grid: { drawOnChartArea: false },
             ticks: { color: '#f59e0b', font: { size: 10 } }
           },
@@ -140,32 +138,44 @@
   }
 
   /**
-   * Append a new real-time reading to the chart stream
+   * Append a reading. Missing values leave a gap in the line.
    */
   function appendDataPoint(label, rain, pressure, temp, humidity) {
+    const clean = value => (value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(value));
+    chartData.labels.push(label);
+    [rain, pressure, temp, humidity].forEach((value, i) => chartData[SERIES[i]].push(clean(value)));
+    if (chartData.labels.length > MAX_DATA_POINTS) Object.values(chartData).forEach(list => list.shift());
+    redraw();
+  }
+
+  function timeLabel(timestamp) {
+    return new Date(timestamp).toLocaleTimeString('en-IN', {
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'
+    });
+  }
+
+  /**
+   * Add live telemetry once. Polling can return the same reading several times.
+   */
+  function addReading(reading) {
+    if (!reading.timestamp || (lastTimestamp && Date.parse(reading.timestamp) <= Date.parse(lastTimestamp))) return;
+    lastTimestamp = reading.timestamp;
+    appendDataPoint(timeLabel(reading.timestamp), reading.rainfallRate, reading.pressure, reading.temperature, reading.humidity);
+  }
+
+  function redraw() {
     if (!telemetryChart) return;
-
-    chartData.labels.shift();
-    chartData.labels.push(label || 'Now');
-
-    chartData.rainfall.shift();
-    chartData.rainfall.push(rain);
-
-    chartData.pressure.shift();
-    chartData.pressure.push(pressure);
-
-    chartData.temperature.shift();
-    chartData.temperature.push(temp);
-
-    chartData.humidity.shift();
-    chartData.humidity.push(humidity);
-
     telemetryChart.data.labels = [...chartData.labels];
     telemetryChart.data.datasets[0].data = [...chartData.rainfall];
     telemetryChart.data.datasets[1].data = [...chartData.pressure];
     telemetryChart.data.datasets[2].data = [...chartData.humidity];
+    telemetryChart.update('none');
+  }
 
-    telemetryChart.update('none'); // high-performance update without complete re-animation
+  function clear() {
+    Object.values(chartData).forEach(list => { list.length = 0; });
+    lastTimestamp = null;
+    redraw();
   }
 
   /**
@@ -198,26 +208,25 @@
   }
 
   /**
-   * Reset data buffers when switching stations
+   * Show the stored history of a station
    */
-  function loadStationData(stationId) {
-    // Generate slight baseline variation per station altitude
-    const basePressure = stationId === 'STN-02' ? 965.0 : 1012.0;
-    for (let i = 0; i < MAX_DATA_POINTS; i++) {
-      chartData.rainfall[i] = (Math.random() * 2.0).toFixed(1);
-      chartData.pressure[i] = (basePressure + (Math.random() * 0.8 - 0.4)).toFixed(1);
-      chartData.humidity[i] = Math.round(65 + Math.random() * 10);
-    }
-    if (telemetryChart) {
-      telemetryChart.options.scales.yPressure.min = Math.floor(basePressure - 20);
-      telemetryChart.options.scales.yPressure.max = Math.ceil(basePressure + 20);
-      telemetryChart.update();
-    }
+  async function loadStationData(stationId) {
+    const request = ++loadNumber;
+    clear();
+    const rows = await window.BackendAPI?.fetchHistory(stationId, MAX_DATA_POINTS);
+    if (!rows || request !== loadNumber || window.SimulationEngine?.isActive()) return;
+    clear();
+    rows.forEach(r => addReading({
+      timestamp: r.recorded_at, rainfallRate: r.rainfall_rate, pressure: r.pressure,
+      temperature: r.temperature, humidity: r.humidity
+    }));
   }
 
   window.TelemetryCharts = {
     initChart,
     appendDataPoint,
+    addReading,
+    clear,
     switchView,
     loadStationData,
     getData: () => chartData
@@ -225,6 +234,9 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     // Slight delay to ensure canvas context is measured properly
-    setTimeout(initChart, 50);
+    setTimeout(() => {
+      initChart();
+      loadStationData(window.App.getState().activeStationId);
+    }, 50);
   });
 })();

@@ -752,3 +752,65 @@ body {
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+
+/* Sensor health, simulation notice and small screens */
+.sensor-health {
+  margin: 1rem 2rem;
+  padding: 1rem;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #e2e8f0;
+}
+.sensor-health h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+.sensor-health dl { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; margin: 0; }
+.sensor-health dt { font-size: 0.75rem; color: #94a3b8; }
+.sensor-health dd { margin: 0; }
+.simulation-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 2rem;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  background: #fde68a;
+  color: #422006;
+}
+.simulation-notice[hidden] { display: none; }
+.station-tab .tab-status-dot { background: #64748b; box-shadow: none; }
+.station-tab.live .tab-status-dot { background: #22c55e; }
+.station-tab.stale .tab-status-dot { background: #f59e0b; }
+.station-tab.offline .tab-status-dot { background: #f87171; }
+/* Let grid cards shrink below the natural width of their tables and graphs */
+.visual-hub > *, .bottom-grid > *, .kpi-grid > * { min-width: 0; }
+.table-wrapper { overflow-x: auto; }
+.risk-badge.unknown { background: #334155; color: #e2e8f0; }
+
+@media (max-width: 640px) {
+  .app-container { padding: 0.5rem; }
+  .top-header, .header-actions, .station-nav-bar, .sim-panel, .card-header-bar, .emergency-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+  .station-tabs, .sim-actions, .chart-controls { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .kpi-grid, .visual-hub, .bottom-grid { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-main { padding: 0.75rem; }
+  .sensor-health, .simulation-notice { margin: 0.75rem; }
+  .brand-sub { flex-wrap: wrap; }
+  .data-table { min-width: 34rem; }
+  .emergency-modal { width: calc(100vw - 1.5rem); max-height: 90vh; overflow-y: auto; padding: 1rem; }
+  .modal-btn-row { flex-direction: column; }
+}
+
+/* Hourly rain history */
+.rain-history { margin-bottom: 1.5rem; }
+.rain-chart-wrapper { position: relative; height: 200px; }
+.rain-history-note { margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--text-dim); }
+.rain-history .btn-chart-toggle { text-decoration: none; }
+
+/* On phones a fixed header would cover half of the screen */
+@media (max-width: 768px) {
+  .top-header { position: static; }
+}
