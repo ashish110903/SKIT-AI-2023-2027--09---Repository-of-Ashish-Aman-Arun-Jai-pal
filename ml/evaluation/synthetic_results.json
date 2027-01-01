@@ -1,0 +1,89 @@
+{
+  "data": "SYNTHETIC - simulated series, not weather observations",
+  "seed": 7,
+  "episodes": 600,
+  "data_quality": {
+    "rows": 43278,
+    "missing": 177,
+    "out_of_range": 86,
+    "bad_timestamp": 0,
+    "duplicates": 78,
+    "gaps": 0,
+    "stuck_sensor_runs": 0,
+    "usable_rows": 42937
+  },
+  "samples": {
+    "train": 22450,
+    "validation": 7448,
+    "test": 7523
+  },
+  "positive_share_test": 0.0158,
+  "results_on_test_set": {
+    "logistic_regression": {
+      "threshold": 0.67,
+      "tp": 80,
+      "fp": 268,
+      "fn": 39,
+      "tn": 7136,
+      "precision": 0.23,
+      "recall": 0.672,
+      "f1": 0.343,
+      "f2": 0.485,
+      "roc_auc": 0.95,
+      "average_precision": 0.492,
+      "cloudburst_events": 12,
+      "detected": 12,
+      "missed": 0,
+      "detected_before_onset": 12,
+      "median_lead_minutes": 15.0,
+      "quiet_episodes": 108,
+      "quiet_episodes_with_false_alarm": 36
+    },
+    "random_forest": {
+      "threshold": 0.81,
+      "tp": 66,
+      "fp": 22,
+      "fn": 53,
+      "tn": 7382,
+      "precision": 0.75,
+      "recall": 0.555,
+      "f1": 0.638,
+      "f2": 0.585,
+      "roc_auc": 0.935,
+      "average_precision": 0.659,
+      "cloudburst_events": 12,
+      "detected": 12,
+      "missed": 0,
+      "detected_before_onset": 12,
+      "median_lead_minutes": 10.0,
+      "quiet_episodes": 108,
+      "quiet_episodes_with_false_alarm": 14
+    },
+    "rule_based": {
+      "tp": 21,
+      "fp": 45,
+      "fn": 98,
+      "tn": 7359,
+      "precision": 0.318,
+      "recall": 0.176,
+      "f1": 0.227,
+      "f2": 0.194,
+      "cloudburst_events": 12,
+      "detected": 7,
+      "missed": 5,
+      "detected_before_onset": 1,
+      "median_lead_minutes": -5.0,
+      "quiet_episodes": 108,
+      "quiet_episodes_with_false_alarm": 8
+    }
+  },
+  "permutation_importance": {
+    "rain_10m": 0.0569,
+    "rain_30m": 0.4698,
+    "rain_60m": 0.1309,
+    "rain_acceleration": 0.4192,
+    "pressure_change": 0.1117,
+    "pressure_rate": -0.0004,
+    "humidity": -0.001
+  }
+}

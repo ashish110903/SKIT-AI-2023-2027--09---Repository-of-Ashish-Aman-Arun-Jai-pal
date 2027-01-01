@@ -1,0 +1,43 @@
+{
+  "type": "logistic_regression",
+  "trained_on": "synthetic data only",
+  "seed": 7,
+  "features": [
+    "rain_10m",
+    "rain_30m",
+    "rain_60m",
+    "rain_acceleration",
+    "pressure_change",
+    "pressure_rate",
+    "humidity"
+  ],
+  "mean": [
+    1.108072,
+    3.085525,
+    5.853037,
+    0.171623,
+    -0.26932,
+    -0.268639,
+    77.736196
+  ],
+  "std": [
+    2.57871,
+    5.610715,
+    8.721822,
+    2.901008,
+    1.017756,
+    1.02362,
+    11.608015
+  ],
+  "coefficients": [
+    0.302902,
+    3.185569,
+    -6.283044,
+    1.178248,
+    -0.68206,
+    -0.056659,
+    0.039686
+  ],
+  "intercept": -2.5995,
+  "threshold": 0.67
+}
