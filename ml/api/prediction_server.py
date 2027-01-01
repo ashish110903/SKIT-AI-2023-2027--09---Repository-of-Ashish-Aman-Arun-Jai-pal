@@ -25,7 +25,7 @@ def predict(payload: List[Dict[str, Any]] = Body(...)):
             detail="Prediction payload must be a non-empty list of sensor readings.",
         )
     result = assess(payload)
-    if result["valid_readings"] == 0:
+    if result["valid_readings"] == 0 and not result["pressure_missing"]:
         raise HTTPException(
             status_code=422,
             detail={
