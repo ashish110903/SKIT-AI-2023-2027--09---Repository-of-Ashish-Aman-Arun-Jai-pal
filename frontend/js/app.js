@@ -114,6 +114,16 @@
   }
 
   /**
+   * Show whether the rain gauge has been bench-calibrated
+   */
+  function updateCalibration(station) {
+    const known = station && Number.isFinite(station.mm_per_tip);
+    setText('metaCalibration', known
+      ? `${station.mm_per_tip} mm per tip (${station.calibrated ? 'calibrated' : 'default, not calibrated'})`
+      : '--');
+  }
+
+  /**
    * Update the live digital clock and date
    */
   function updateClock() {
@@ -205,6 +215,7 @@
     updateKpiCards,
     clearReadings,
     updateStationStates,
+    updateCalibration,
     formatValue,
     switchStation
   };

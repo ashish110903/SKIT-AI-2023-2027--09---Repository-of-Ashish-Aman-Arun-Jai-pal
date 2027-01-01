@@ -82,6 +82,43 @@ test('a warning is shown once, escaped, acknowledged in the backend, and then cl
   assert.ok(!page.element('emergencyBanner').classList.contains('active'));
 });
 
+test('finished alerts are listed after a refresh, without sounding the alarm', async () => {
+  const past = [
+    { id: 9, stationId: 'STN-02', level: 'WARNING', desc: 'newer', time: now(), acknowledged: false, resolvedAt: now() },
+    { id: 8, stationId: 'STN-01', level: 'WATCH', desc: 'older', time: now(), acknowledged: true, resolvedAt: null },
+    { id: 7, stationId: 'STN-01', level: 'WARNING', desc: 'still active', time: now(), acknowledged: false, resolvedAt: null }
+  ];
+  const page = loadPage(server(routes({ '/alerts/history': past })));
+  await page.settle();
+  const rows = page.element('alertsLogBody').children.map(row => `${row.children[3]._text} ${row.children[4]._text}`);
+  assert.deepEqual(rows, ['newer Ended', 'older Acknowledged']);
+  assert.ok(!page.element('emergencyModal').classList.contains('active'));
+  await page.window.BackendAPI.syncNow();
+  assert.equal(page.element('alertsLogBody').children.length, 2);
+});
+
+test('hourly rain separates "no data" from "no rain"', async () => {
+  const hour = Math.floor(Date.now() / 3600000) * 3600000;
+  const rows = [{ hour: new Date(hour - 3600000).toISOString(), rain_mm: 0 }, { hour: new Date(hour).toISOString(), rain_mm: 4.25 }];
+  const page = loadPage(server(routes({ '/sensors/summary': rows })));
+  await page.settle();
+  assert.equal(page.text('rainHistoryTotal'), '4.3 mm');
+  assert.match(page.text('rainHistoryNote'), /2 of 24 hours/);
+  const filled = page.window.RainHistory.fillHours(rows);
+  assert.deepEqual([filled.length, filled[21].rain, filled[22].rain, filled[23].rain], [24, null, 0, 4.25]);
+  assert.match(page.element('btnExportCsv').href, /export\.csv\?station_id=STN-01$/);
+  const failed = loadPage(server(routes()));
+  await failed.settle();
+  assert.match(failed.text('rainHistoryNote'), /could not be loaded/);
+});
+
+test('the rain gauge calibration state is shown', async () => {
+  const station = { id: 'STN-01', mm_per_tip: 0.2794, calibrated: false };
+  const page = loadPage(server(routes({ '/stations': [station] })));
+  await page.settle();
+  assert.match(page.text('metaCalibration'), /0\.2794 .*not calibrated/);
+});
+
 test('simulation is labelled and live updates do not mix with it', async () => {
   const page = loadPage(server(routes()));
   await page.settle();

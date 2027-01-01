@@ -21,6 +21,7 @@
   let isBackendConnected = false;
   let lastFetch = { noData: false };
   let syncing = false;
+  let historyShown = false;
 
   /**
    * Safe fetch with timeout
@@ -78,6 +79,9 @@
   const fetchPredictionStatus = id => orNull(getJson(`/predict/status?station_id=${encodeURIComponent(id)}`));
   const fetchHistory = (id, limit = 60) => orNull(getJson(`/sensors/history?station_id=${encodeURIComponent(id)}&limit=${limit}`));
   const fetchStations = () => orNull(getJson('/stations'));
+  const fetchAlertHistory = (limit = 10) => orNull(getJson(`/alerts/history?limit=${limit}`));
+  const fetchHourlyRain = (id, hours) => orNull(getJson(`/sensors/summary?station_id=${encodeURIComponent(id)}&hours=${hours}`));
+  const exportUrl = id => `${API_CONFIG.baseUrl}/sensors/export.csv?station_id=${encodeURIComponent(id)}`;
 
   /**
    * Tell the backend that an operator has seen the alert. Returns false when it was not saved.
@@ -137,6 +141,15 @@
       if (stations) {
         window.App.updateStationStates(stations);
         window.SensorHealth?.recordDevice(station, stations.find(s => s.id === station)?.device);
+        window.App.updateCalibration(stations.find(s => s.id === station));
+      }
+      window.RainHistory?.refresh(station);
+      if (!historyShown && alerts) {
+        const past = await fetchAlertHistory();
+        if (past && !historyShown) {
+          historyShown = true;
+          window.AlertsManager?.showPastAlerts(past);
+        }
       }
     } finally {
       syncing = false;
@@ -166,6 +179,8 @@
     fetchActiveAlerts,
     fetchPredictionStatus,
     fetchHistory,
+    fetchHourlyRain,
+    exportUrl,
     acknowledgeAlert,
     syncNow: syncCycle,
     startSync,

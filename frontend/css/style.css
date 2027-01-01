@@ -803,3 +803,9 @@ body {
   .emergency-modal { width: calc(100vw - 1.5rem); max-height: 90vh; overflow-y: auto; padding: 1rem; }
   .modal-btn-row { flex-direction: column; }
 }
+
+/* Hourly rain history */
+.rain-history { margin-bottom: 1.5rem; }
+.rain-chart-wrapper { position: relative; height: 200px; }
+.rain-history-note { margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--text-dim); }
+.rain-history .btn-chart-toggle { text-decoration: none; }

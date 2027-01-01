@@ -216,7 +216,7 @@
   /**
    * Append an event to the Early Warning Notification Log table
    */
-  function logAlertEvent(entry) {
+  function logAlertEvent(entry, atEnd = false) {
     const tableBody = document.getElementById('alertsLogBody');
     if (!tableBody) return;
 
@@ -237,11 +237,32 @@
       tr.appendChild(td);
     });
 
+    if (atEnd) {
+      if (tableBody.children.length < 10) tableBody.appendChild(tr);
+      return;
+    }
+
     // Keep log clean (last 10 events)
     if (tableBody.children.length >= 10) {
       tableBody.removeChild(tableBody.lastElementChild);
     }
     tableBody.insertBefore(tr, tableBody.firstChild);
+  }
+
+  /**
+   * Fill the log with finished alerts after the page is opened. Active alerts are shown by syncAlerts.
+   */
+  function showPastAlerts(alerts) {
+    alerts.filter(a => (a.acknowledged || a.resolvedAt) && !shownAlerts.has(a.id)).forEach(a => {
+      shownAlerts.add(a.id);
+      const time = new Date(a.time).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'
+      });
+      logAlertEvent({
+        time: `${time} IST`, station: a.stationId, level: a.level, desc: a.desc,
+        status: a.acknowledged ? 'Acknowledged' : 'Ended'
+      }, true);
+    });
   }
 
   function clearAcks() {
@@ -257,6 +278,7 @@
 
   window.AlertsManager = {
     syncAlerts,
+    showPastAlerts,
     triggerWarningAlert,
     dismissWarningAlert,
     acknowledgeActiveAlert,
