@@ -1,0 +1,91 @@
+{
+  "data": "SYNTHETIC - simulated series, not weather observations",
+  "seed": 2027,
+  "conditions": {
+    "normal": {
+      "usable_rows": 21456,
+      "cloudburst_events": 41,
+      "station_hours": 1774.7,
+      "rules": {
+        "detected": 34,
+        "detected_before_start": 0,
+        "missed": 7,
+        "false_alarms": 24
+      },
+      "model": {
+        "detected": 41,
+        "detected_before_start": 33,
+        "missed": 0,
+        "false_alarms": 119
+      }
+    },
+    "30% of packets lost": {
+      "usable_rows": 14976,
+      "cloudburst_events": 41,
+      "station_hours": 1753.7,
+      "rules": {
+        "detected": 30,
+        "detected_before_start": 0,
+        "missed": 11,
+        "false_alarms": 43
+      },
+      "model": {
+        "detected": 41,
+        "detected_before_start": 31,
+        "missed": 0,
+        "false_alarms": 122
+      }
+    },
+    "pressure noise of 1 hPa": {
+      "usable_rows": 21456,
+      "cloudburst_events": 41,
+      "station_hours": 1774.7,
+      "rules": {
+        "detected": 35,
+        "detected_before_start": 2,
+        "missed": 6,
+        "false_alarms": 56
+      },
+      "model": {
+        "detected": 41,
+        "detected_before_start": 36,
+        "missed": 0,
+        "false_alarms": 520
+      }
+    },
+    "rain gauge half blocked": {
+      "usable_rows": 21456,
+      "cloudburst_events": 41,
+      "station_hours": 1774.7,
+      "rules": {
+        "detected": 10,
+        "detected_before_start": 0,
+        "missed": 31,
+        "false_alarms": 10
+      },
+      "model": {
+        "detected": 41,
+        "detected_before_start": 30,
+        "missed": 0,
+        "false_alarms": 87
+      }
+    },
+    "pressure sensor failed": {
+      "usable_rows": 21557,
+      "cloudburst_events": 41,
+      "station_hours": 1774.9,
+      "rules": {
+        "detected": 33,
+        "detected_before_start": 0,
+        "missed": 8,
+        "false_alarms": 2
+      },
+      "model": {
+        "detected": 0,
+        "detected_before_start": 0,
+        "missed": 41,
+        "false_alarms": 0
+      }
+    }
+  }
+}
