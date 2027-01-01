@@ -7,11 +7,12 @@ Project ID: SKIT/AI/2023-2027/09
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from backend import crud
+from backend.crud.aggregation_crud import hourly_summary, start_of_period
 from backend.database import get_db
 from backend.models import SensorReading
 from backend.routes.security import require_ingest_key
@@ -20,7 +21,8 @@ from backend.services.lora_frames import FrameError, build_ack, parse_frame
 from backend.services.reading_service import (
     DuplicateReading, FutureReading, freshness, store_frame, store_reading,
 )
-from backend.timeutil import iso_utc, to_naive_utc
+from backend.timeutil import iso_utc, to_naive_utc, utcnow
+from backend.utils.exporter import export_telemetry_to_csv
 
 router = APIRouter(prefix="/sensors", tags=["Sensors Telemetry"])
 
@@ -101,6 +103,15 @@ def get_latest_telemetry(station_id: str = Query("STN-01"), db: Session = Depend
     }
 
 
+def _newest(db: Session, station_id: str, start: Optional[datetime], end: Optional[datetime], limit: int):
+    query = db.query(SensorReading).filter(SensorReading.station_id == station_id)
+    if start:
+        query = query.filter(SensorReading.recorded_at >= to_naive_utc(start))
+    if end:
+        query = query.filter(SensorReading.recorded_at <= to_naive_utc(end))
+    return query.order_by(SensorReading.recorded_at.desc()).limit(limit).all()
+
+
 @router.get("/history")
 def get_telemetry_history(
     station_id: str = Query("STN-01"),
@@ -110,12 +121,7 @@ def get_telemetry_history(
     db: Session = Depends(get_db),
 ):
     """Stored readings, oldest first, for the dashboard graphs."""
-    query = db.query(SensorReading).filter(SensorReading.station_id == station_id)
-    if start:
-        query = query.filter(SensorReading.recorded_at >= to_naive_utc(start))
-    if end:
-        query = query.filter(SensorReading.recorded_at <= to_naive_utc(end))
-    rows = query.order_by(SensorReading.recorded_at.desc()).limit(limit).all()
+    rows = _newest(db, station_id, start, end, limit)
     return [
         {
             "id": r.id, "station_id": r.station_id, "rainfall_rate": r.rainfall_rate, "pressure": r.pressure,
@@ -123,3 +129,34 @@ def get_telemetry_history(
         }
         for r in reversed(rows)
     ]
+
+
+@router.get("/summary")
+def get_hourly_summary(
+    station_id: str = Query("STN-01"), hours: int = Query(24, ge=1, le=168), db: Session = Depends(get_db),
+):
+    """Rain total, peak rate and pressure range for each hour. Hours without data are left out."""
+    rows = hourly_summary(db, station_id, start_of_period(utcnow(), hours))
+    return [{**row, "hour": iso_utc(row["hour"])} for row in rows]
+
+
+@router.get("/export.csv")
+def export_readings(
+    station_id: str = Query("STN-01", pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$"),
+    start: Optional[datetime] = Query(None),
+    end: Optional[datetime] = Query(None),
+    limit: int = Query(10000, ge=1, le=100000),
+    db: Session = Depends(get_db),
+):
+    """Stored readings as a CSV file that `python -m ml.data.load_csv` can check."""
+    rows = _newest(db, station_id, start, end, limit)
+    text = export_telemetry_to_csv([
+        {
+            "timestamp": iso_utc(r.recorded_at), "station_id": r.station_id, "rainfall_mm": r.rainfall_mm,
+            "pressure_hpa": r.pressure, "temperature_c": r.temperature, "humidity_pct": r.humidity,
+        }
+        for r in reversed(rows)
+    ])
+    return Response(text, media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="{station_id}_readings.csv"',
+    })

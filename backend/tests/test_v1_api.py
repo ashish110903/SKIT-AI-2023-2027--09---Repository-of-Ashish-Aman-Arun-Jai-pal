@@ -178,3 +178,23 @@ def test_gauge_warning_always_matches_an_alert():
     assert client.get(f"{V1}/predict/status?station_id=STN-02").json()["risk_level"] == "WATCH"
     client.post(f"{V1}/sensors/telemetry", json=packet(rainfall_rate=70.0, pressure_drop_rate=-6.8))
     assert client.get(f"{V1}/predict/status?station_id=STN-02").json()["risk_level"] == "WARNING"
+
+
+def test_hourly_summary_separates_hours():
+    now = utcnow().replace(minute=30, second=0, microsecond=0) - timedelta(hours=1)
+    for hours_ago, rate in ((2, 6.0), (0, 30.0)):
+        for minute in (0, 10):
+            at = now - timedelta(hours=hours_ago) + timedelta(minutes=minute)
+            client.post(f"{V1}/sensors/telemetry", json=packet(timestamp=iso_utc(at), rainfall_rate=rate))
+    rows = client.get(f"{V1}/sensors/summary?station_id=STN-02&hours=6").json()
+    assert [(r["readings"], r["max_rain_rate"]) for r in rows] == [(2, 6.0), (2, 30.0)]
+    assert rows[0]["rain_mm"] == pytest.approx(1.0)
+    assert client.get(f"{V1}/sensors/summary?station_id=STN-03").json() == []
+
+
+def test_csv_export_and_safe_file_name():
+    client.post(f"{V1}/sensors/telemetry", json=packet())
+    res = client.get(f"{V1}/sensors/export.csv?station_id=STN-02")
+    lines = res.text.split()
+    assert lines[0].startswith("timestamp,station_id,rainfall_mm") and len(lines) == 2
+    assert client.get(f"{V1}/sensors/export.csv", params={"station_id": 'a"\r\nX: 1'}).status_code == 422
