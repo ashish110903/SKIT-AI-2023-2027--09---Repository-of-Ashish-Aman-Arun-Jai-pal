@@ -13,3 +13,5 @@ The `ml/` module in **Cloud Burst Early Warning & Alarm System** (`SKIT/AI/2023-
 1. **No Real-World Calibration Dataset:** Thresholds are heuristic/rule-based and have not been calibrated against long-term IMD or Himalayan Doppler radar/rain-gauge datasets.
 2. **Short-Window Sensitivity:** Rainfall rate estimation depends on timestamp intervals; irregular or sparse telemetry packets can distort instantaneous rate calculations.
 3. **Single-Station Scope:** Current scoring evaluates readings from one station at a time without spatial correlation across neighboring nodes.
+4. **Simulated training data:** The logistic model learned from shapes and ranges that were assumed, not observed. Real rain-gauge and pressure records are needed before its scores mean anything in the field.
+5. **False alarms:** See `model_comparison.md`. The model's effect is limited to MODERATE for this reason.

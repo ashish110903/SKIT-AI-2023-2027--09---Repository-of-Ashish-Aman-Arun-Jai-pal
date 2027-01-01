@@ -1,10 +1,18 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import math
 from typing import Any, Dict, List, Tuple
 
 RAINFALL_ANOMALY_THRESHOLD_MM = 28.0
 PRESSURE_DROP_THRESHOLD_HPA = 5.0
 HUMIDITY_HIGH_THRESHOLD = 88.0
+WINDOW = timedelta(minutes=60)
+MIN_RATE_HOURS = 0.25  # two bucket tips seconds apart are not a cloudburst
+
+
+def parse_time(text: str) -> datetime:
+    """Parse an ISO time. Times without a zone are read as UTC."""
+    value = datetime.fromisoformat(text)
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
 def _to_finite_float(value: Any) -> float | None:
@@ -52,30 +60,29 @@ def validate_reading(reading: Any) -> Tuple[Dict[str, Any] | None, str | None]:
     }, None
 
 
+def recent_valid_readings(readings: list) -> list:
+    """Valid readings from the last hour of the series, in time order."""
+    valid = [clean for clean, _ in map(validate_reading, readings) if clean is not None]
+    valid.sort(key=lambda r: parse_time(r["timestamp"]))
+    if not valid:
+        return []
+    start = parse_time(valid[-1]["timestamp"]) - WINDOW
+    return [r for r in valid if parse_time(r["timestamp"]) >= start]
+
+
 def compute_rainfall_rate(readings: list) -> float:
-    valid = []
-    for r in readings:
-        clean, _ = validate_reading(r)
-        if clean is not None:
-            valid.append(clean)
+    valid = recent_valid_readings(readings)
     if len(valid) < 2:
         return 0.0
-    t0 = datetime.fromisoformat(valid[0]["timestamp"])
-    t1 = datetime.fromisoformat(valid[-1]["timestamp"])
-    duration_hr = max((t1 - t0).total_seconds() / 3600.0, 0.001)
-    return sum(r["rain_mm"] for r in valid) / duration_hr
+    span = parse_time(valid[-1]["timestamp"]) - parse_time(valid[0]["timestamp"])
+    return sum(r["rain_mm"] for r in valid) / max(span.total_seconds() / 3600.0, MIN_RATE_HOURS)
 
 
 def detect_pressure_drop(readings: list) -> bool:
-    valid = []
-    for r in readings:
-        clean, _ = validate_reading(r)
-        if clean is not None:
-            valid.append(clean)
+    valid = recent_valid_readings(readings)
     if len(valid) < 2:
         return False
-    pressures = [r["pressure_hpa"] for r in valid]
-    return (pressures[0] - min(pressures)) >= PRESSURE_DROP_THRESHOLD_HPA
+    return (valid[0]["pressure_hpa"] - min(r["pressure_hpa"] for r in valid)) >= PRESSURE_DROP_THRESHOLD_HPA
 
 
 def predict_cloudburst(readings: list) -> dict:
@@ -112,7 +119,7 @@ def predict_cloudburst(readings: list) -> dict:
 
     rate = compute_rainfall_rate(valid)
     drop = detect_pressure_drop(valid)
-    humidity = float(valid[-1]["humidity_pct"])
+    humidity = float(recent_valid_readings(valid)[-1]["humidity_pct"])
 
     score = 0
     if rate >= RAINFALL_ANOMALY_THRESHOLD_MM:

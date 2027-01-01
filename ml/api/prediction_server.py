@@ -2,14 +2,14 @@ from typing import Any, Dict, List
 
 from fastapi import Body, FastAPI, HTTPException
 
-from ml.cloudburst_predictor import predict_cloudburst
+from ml.inference import assess
 
 app = FastAPI(title="Cloudburst Prediction Service")
 
 
 def is_model_available() -> bool:
     """Check whether the rule-based/ML predictor function is loaded."""
-    return callable(predict_cloudburst)
+    return callable(assess)
 
 
 @app.post("/predict")
@@ -24,7 +24,7 @@ def predict(payload: List[Dict[str, Any]] = Body(...)):
             status_code=422,
             detail="Prediction payload must be a non-empty list of sensor readings.",
         )
-    result = predict_cloudburst(payload)
+    result = assess(payload)
     if result["valid_readings"] == 0:
         raise HTTPException(
             status_code=422,

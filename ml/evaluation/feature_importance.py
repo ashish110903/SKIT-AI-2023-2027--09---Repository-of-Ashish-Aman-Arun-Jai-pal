@@ -1,2 +1,9 @@
+import json
+from pathlib import Path
+
+RESULTS = Path(__file__).with_name("synthetic_results.json")
+
+
 def get_feature_importances() -> dict:
-    return {'rainfall_rate': 0.48, 'pressure_drop_gradient': 0.32, 'humidity_saturation': 0.14, 'ambient_temp_drop': 0.06}
+    """Permutation importance measured by ml.training.train_model on synthetic test data."""
+    return json.loads(RESULTS.read_text(encoding="utf-8"))["permutation_importance"]
