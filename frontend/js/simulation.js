@@ -7,10 +7,33 @@
 (function () {
   'use strict';
 
+  let active = false;
+
+  function begin() {
+    if (!active) window.TelemetryCharts?.clear();
+    active = true;
+    const notice = document.getElementById('simulationNotice');
+    if (notice) notice.hidden = false;
+  }
+
+  /**
+   * Leave simulation and reload real readings
+   */
+  function returnToLive() {
+    active = false;
+    const notice = document.getElementById('simulationNotice');
+    if (notice) notice.hidden = true;
+    document.getElementById('emergencyModal')?.classList.remove('active');
+    window.AlertsManager.dismissWarningAlert();
+    window.RiskGauge.updateRisk(null);
+    window.App.switchStation(window.App.getState().activeStationId);
+  }
+
   /**
    * Scenario 1: Normal Mountain Weather
    */
   function triggerNormal() {
+    begin();
     const data = {
       rainfallRate: (Math.random() * 0.8).toFixed(1),
       rainAccum1h: 0.2,
@@ -42,7 +65,7 @@
         time: new Date().toLocaleTimeString('en-IN'),
         station: window.App.getState().activeStationId,
         level: 'INFO',
-        desc: 'Atmospheric conditions returned to normal stable mountain baseline.',
+        desc: 'SIMULATION: Atmospheric conditions returned to normal stable mountain baseline.',
         status: 'Resolved'
       });
     }
@@ -52,6 +75,7 @@
    * Scenario 2: Elevated Convective Activity (Watch Status)
    */
   function triggerWatch() {
+    begin();
     const data = {
       rainfallRate: 22.4,
       rainAccum1h: 14.8,
@@ -82,7 +106,7 @@
         time: new Date().toLocaleTimeString('en-IN'),
         station: window.App.getState().activeStationId,
         level: 'WATCH',
-        desc: 'Convective cloud cluster detected. Moderate rainfall increase.',
+        desc: 'SIMULATION: Convective cloud cluster detected. Moderate rainfall increase.',
         status: 'Advisory Active'
       });
     }
@@ -92,6 +116,7 @@
    * Scenario 3: Extreme Cloudburst Emergency (Warning Status)
    */
   function triggerCloudburst() {
+    begin();
     const activeStation = window.App?.getState()?.activeStationId || 'STN-01';
 
     const data = {
@@ -124,7 +149,7 @@
         level: 'WARNING',
         probability: 96.4,
         stationId: activeStation,
-        desc: `IMMEDIATE EVACUATION: Extreme cloudburst rate (88.5 mm/h) & barometric plunge at ${activeStation}. High danger of flash flood & debris flow.`
+        desc: `SIMULATION: Extreme cloudburst rate (88.5 mm/h) & barometric plunge at ${activeStation}.`
       });
     }
   }
@@ -144,6 +169,8 @@
     triggerNormal,
     triggerWatch,
     triggerCloudburst,
+    returnToLive,
+    isActive: () => active,
     runAutomatedTests
   };
 })();
