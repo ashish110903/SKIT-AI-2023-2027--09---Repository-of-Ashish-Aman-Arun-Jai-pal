@@ -27,11 +27,14 @@
         const press = document.getElementById('valPressure');
         const temp = document.getElementById('valTemp');
         const hum = document.getElementById('valHumidity');
+        window.App.updateKpiCards({ rainfallRate: 12.3, pressure: 801.2, temperature: 14, humidity: 88 });
         if (!rain || isNaN(parseFloat(rain.textContent))) throw new Error('Rainfall KPI value invalid');
         if (!press || isNaN(parseFloat(press.textContent))) throw new Error('Pressure KPI value invalid');
         if (!temp || isNaN(parseFloat(temp.textContent))) throw new Error('Temperature KPI value invalid');
         if (!hum || isNaN(parseFloat(hum.textContent))) throw new Error('Humidity KPI value invalid');
-        return `Passed: All 4 sensor metric indicators (Rain, Pressure, Temp, Humidity) validated.`;
+        window.App.updateKpiCards({ rainfallRate: undefined, pressure: null, temperature: NaN });
+        if ([rain, press, temp, hum].some(el => el.textContent !== '--')) throw new Error('Missing values must show as --');
+        return `Passed: Readings are shown, and missing values show as --.`;
       }
     },
     {
@@ -39,6 +42,7 @@
       fn: () => {
         const canvas = document.getElementById('telemetryChart');
         if (!canvas) throw new Error('Telemetry chart canvas not found');
+        window.TelemetryCharts.appendDataPoint('test', 1, 800, 15, 80);
         const data = window.TelemetryCharts?.getData();
         if (!data || data.labels.length === 0) throw new Error('Telemetry rolling buffer is empty');
         return `Passed: Chart.js canvas active with ${data.labels.length} rolling data points.`;
@@ -62,7 +66,8 @@
         if (!badge.textContent.includes('WARNING')) throw new Error('88% did not evaluate to WARNING');
 
         // Restore baseline
-        window.RiskGauge.updateRisk(4.2);
+        window.RiskGauge.updateRisk(null);
+        if (!badge.textContent.includes('NO RECENT DATA')) throw new Error('Missing data must not look normal');
         return `Passed: ML Risk Gauge mapped all 3 tiers (Normal, Watch, Warning) successfully.`;
       }
     },
@@ -100,7 +105,7 @@
         window.BackendAPI.setConnectionStatus(false, 'Operating Offline (LoRa Cache)');
         if (!badge.classList.contains('offline')) throw new Error('Offline badge failed to update');
 
-        window.BackendAPI.setConnectionStatus(true, 'LoRa Mesh: Online');
+        window.BackendAPI.setConnectionStatus(true, 'Connected (test)');
         return `Passed: Poor connectivity offline caching and status transitions verified.`;
       }
     }
@@ -116,6 +121,8 @@
 
     list.innerHTML = '';
     let passCount = 0;
+    const wasSimulating = window.SimulationEngine.isActive();
+    if (!wasSimulating) window.SimulationEngine.triggerNormal(); // stop live updates while testing
 
     tests.forEach((t, idx) => {
       const item = document.createElement('div');
@@ -142,10 +149,12 @@
     summary.style.marginTop = '1rem';
     summary.style.fontWeight = '700';
     summary.style.color = passCount === tests.length ? '#34d399' : '#f87171';
-    summary.textContent = `Result: ${passCount} / ${tests.length} Tests Passed (100% Success Rate)`;
+    summary.textContent = `Result: ${passCount} / ${tests.length} tests passed`;
     list.appendChild(summary);
 
     modal.classList.add('active');
+    if (!wasSimulating) window.SimulationEngine.returnToLive();
+    return { passed: passCount, total: tests.length };
   }
 
   window.DashboardTester = {
