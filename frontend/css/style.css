@@ -809,3 +809,8 @@ body {
 .rain-chart-wrapper { position: relative; height: 200px; }
 .rain-history-note { margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--text-dim); }
 .rain-history .btn-chart-toggle { text-decoration: none; }
+
+/* On phones a fixed header would cover half of the screen */
+@media (max-width: 768px) {
+  .top-header { position: static; }
+}
