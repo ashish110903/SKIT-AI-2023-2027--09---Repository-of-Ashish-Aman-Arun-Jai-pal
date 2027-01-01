@@ -86,6 +86,10 @@ def store_reading(
     )
     # Two hours back, so the packet before the window is available for gap handling.
     history = crud.get_readings_since(db, station_id, at - timedelta(hours=2), at)
+    if rainfall_mm is None and rainfall_rate is not None and history:
+        # The station sent a rate. Long gaps are limited to 10 minutes of that rate.
+        minutes = min((at - history[-1].recorded_at).total_seconds() / 60, 10)
+        reading.rainfall_mm = round(rainfall_rate * minutes / 60, 4)
     series = history + [reading]
     if rainfall_rate is None:
         window = settings.RAIN_WINDOW_MINUTES

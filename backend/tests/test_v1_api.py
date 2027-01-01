@@ -163,3 +163,18 @@ def test_stats_and_health_are_counted_from_the_database():
     stats = client.get(f"{V1}/stats").json()
     assert (stats["readings_stored"], stats["live_stations"]) == (1, 1)
     assert client.get("/health").json()["active_stations"] == 1
+
+
+def test_hourly_rain_is_worked_out_when_only_a_rate_is_sent():
+    for ago in (10, 5, 0):
+        client.post(f"{V1}/sensors/telemetry", json=packet(minutes_ago=ago, rainfall_rate=12.0))
+    latest = client.get(f"{V1}/sensors/latest?station_id=STN-02").json()
+    assert latest["rainAccum1h"] == pytest.approx(2.0, abs=0.01)
+
+
+def test_gauge_warning_always_matches_an_alert():
+    body = packet(rainfall_rate=34.0, pressure_drop_rate=-6.8, humidity=99.0)
+    assert client.post(f"{V1}/sensors/telemetry", json=body).json()["alert"]["level"] == "WATCH"
+    assert client.get(f"{V1}/predict/status?station_id=STN-02").json()["risk_level"] == "WATCH"
+    client.post(f"{V1}/sensors/telemetry", json=packet(rainfall_rate=70.0, pressure_drop_rate=-6.8))
+    assert client.get(f"{V1}/predict/status?station_id=STN-02").json()["risk_level"] == "WARNING"
