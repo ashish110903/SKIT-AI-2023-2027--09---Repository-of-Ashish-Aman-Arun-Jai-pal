@@ -2,8 +2,8 @@
 #define RAIN_GAUGE_ISR_H
 #include <Arduino.h>
 
-// Replace with the result of the bench calibration in docs/testing_and_troubleshooting.md.
-const float MM_PER_TIP = 0.2794;
+// Used until a bench calibration is saved with "cal stop" or "set mmtip".
+const float DEFAULT_MM_PER_TIP = 0.2794;
 
 volatile uint32_t tipCount = 0;
 volatile uint32_t lastTipTime = 0;

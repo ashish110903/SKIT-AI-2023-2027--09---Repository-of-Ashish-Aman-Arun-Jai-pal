@@ -14,6 +14,9 @@ enum NodeFlags : uint8_t {
   FLAG_LORA_RECOVERED = 0x02,
   FLAG_LOW_BATTERY = 0x04,
   FLAG_ALARM_ACTIVE = 0x08,
+  FLAG_BME_STUCK = 0x10,
+  FLAG_CALIBRATING = 0x20,
+  FLAG_RESET_AFTER_HANG = 0x40,
 };
 
 struct Measurement {
@@ -199,6 +202,73 @@ inline bool localWarning(float rainMmPerHour, float pressureHpaPerHour) {
 inline float calibratedMmPerTip(float waterMl, float funnelAreaCm2, uint32_t tips) {
   if (tips == 0 || funnelAreaCm2 <= 0.0f || waterMl <= 0.0f) return 0.0f;
   return waterMl * 10.0f / funnelAreaCm2 / tips;
+}
+
+inline bool validMmPerTip(float value) { return value >= 0.05f && value <= 2.0f; }  // also false for NaN
+
+// Water poured in during a calibration must not count as rain, or it would raise a false alarm.
+class CalibrationSession {
+ public:
+  static const uint32_t TIMEOUT_MS = 3600000;
+  bool active() const { return active_; }
+  void start(uint32_t rawTips, uint32_t now) {
+    if (active_) return;
+    active_ = true;
+    startTips_ = rawTips;
+    startedAt_ = now;
+  }
+  // Returns the tips counted during the session.
+  uint32_t stop(uint32_t rawTips) {
+    if (!active_) return 0;
+    active_ = false;
+    uint32_t tips = rawTips - startTips_;
+    ignored_ += tips;
+    return tips;
+  }
+  // A forgotten session ends by itself, so rain is counted again.
+  bool expired(uint32_t now) const { return active_ && now - startedAt_ >= TIMEOUT_MS; }
+  uint32_t rainTips(uint32_t rawTips) const { return (active_ ? startTips_ : rawTips) - ignored_; }
+
+ private:
+  bool active_ = false;
+  uint32_t startTips_ = 0, startedAt_ = 0, ignored_ = 0;
+};
+
+// Real air always changes a little. Identical values for an hour mean a frozen sensor.
+class StuckDetector {
+ public:
+  static const int LIMIT = 60;  // samples, one per minute
+  void add(const Measurement &m) {
+    bool same = m.valid && last_.valid && m.pressureX10 == last_.pressureX10 && m.tempX10 == last_.tempX10 &&
+                m.humidityX10 == last_.humidityX10;
+    count_ = same ? (count_ < LIMIT ? count_ + 1 : LIMIT) : 0;
+    last_ = m;
+  }
+  bool stuck() const { return count_ >= LIMIT; }
+
+ private:
+  Measurement last_ = {false, 0, 0, 0};
+  int count_ = 0;
+};
+
+// ---------------------------------------------------------------- USB console
+enum CommandType { CMD_EMPTY, CMD_DIAG, CMD_CAL_START, CMD_CAL_STOP, CMD_SET_MM, CMD_BAD };
+struct Command {
+  CommandType type;
+  float a, b;
+};
+
+// "diag", "cal start", "cal stop <water ml> <funnel cm2>", "set mmtip <value>"
+inline Command parseCommand(const char *line) {
+  Command c = {CMD_BAD, 0, 0};
+  char extra;
+  while (*line == ' ') ++line;
+  if (*line == 0) c.type = CMD_EMPTY;
+  else if (strcmp(line, "diag") == 0) c.type = CMD_DIAG;
+  else if (strcmp(line, "cal start") == 0) c.type = CMD_CAL_START;
+  else if (sscanf(line, "cal stop %f %f %c", &c.a, &c.b, &extra) == 2 && c.a > 0 && c.b > 0) c.type = CMD_CAL_STOP;
+  else if (sscanf(line, "set mmtip %f %c", &c.a, &extra) == 1 && validMmPerTip(c.a)) c.type = CMD_SET_MM;
+  return c;
 }
 
 // ---------------------------------------------------------------- BME280 maths
